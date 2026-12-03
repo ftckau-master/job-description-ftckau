@@ -102,6 +102,8 @@ async function startServer(): Promise<void> {
     res.json({
       isDefaultPin,
       pinHintVisible: db.pinHintVisible,
+      pinLength: db.pin.length,
+      isNumericPin: /^\d+$/.test(db.pin),
       organization: db.organization,
       documentTitle: db.documentTitle,
       hintPin: isDefaultPin || db.pinHintVisible ? db.pin : null,

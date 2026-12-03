@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Delete, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import type { AuthStatusResponse } from '../api/client.ts';
 
@@ -17,25 +17,62 @@ export function PinLockScreen({
 }: PinLockScreenProps) {
   const [pin, setPin] = useState('');
   const [showDigits, setShowDigits] = useState(true);
+  const lastSubmittedRef = useRef<string>('');
+
+  const expectedLength = authStatus?.pinLength ?? 4;
+  const isNumericPin = authStatus?.isNumericPin ?? true;
+
+  const normalizeInput = (raw: string): string => {
+    if (!isNumericPin) return raw;
+    // Allow 'o'/'O' or 'ㅇ' to act as '0' for effortless 0000 entry
+    return raw.replace(/[oOㅇ]/g, '0');
+  };
+
+  const applyPinAndMaybeSubmit = (nextRaw: string) => {
+    const normalized = normalizeInput(nextRaw).slice(0, 12);
+    setPin(normalized);
+
+    if (normalized.length < expectedLength) {
+      lastSubmittedRef.current = '';
+      return;
+    }
+
+    if (
+      normalized.length === expectedLength &&
+      !isSubmitting &&
+      lastSubmittedRef.current !== normalized
+    ) {
+      lastSubmittedRef.current = normalized;
+      void onSubmitPin(normalized);
+    }
+  };
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pin.trim() || isSubmitting) return;
-    await onSubmitPin(pin.trim());
+    const trimmed = normalizeInput(pin).trim();
+    if (!trimmed || isSubmitting) return;
+    lastSubmittedRef.current = trimmed;
+    await onSubmitPin(trimmed);
   };
 
   const handleDigitClick = (digit: string) => {
-    if (pin.length >= 12) return;
-    setPin((prev) => prev + digit);
+    if (pin.length >= 12 || isSubmitting) return;
+    applyPinAndMaybeSubmit(pin + digit);
   };
 
   const handleBackspace = () => {
+    lastSubmittedRef.current = '';
     setPin((prev) => prev.slice(0, -1));
+  };
+
+  const handleClear = () => {
+    lastSubmittedRef.current = '';
+    setPin('');
   };
 
   const handleFillDefault = () => {
     const targetPin = authStatus?.hintPin ?? '0000';
-    setPin(targetPin);
+    applyPinAndMaybeSubmit(targetPin);
   };
 
   return (
@@ -70,11 +107,11 @@ export function PinLockScreen({
                 </p>
                 {authStatus?.hintPin ? (
                   <p className="mt-0.5 text-slate-700">
-                    현재 비밀번호는{' '}
+                    초기 비밀번호는{' '}
                     <span className="font-mono font-bold text-blue-800 tracking-wider tabular-nums">
                       {authStatus.hintPin}
                     </span>{' '}
-                    입니다. (접속 후 설정에서 변경 가능)
+                    이며, <strong>0</strong>(또는 o)을 4번 입력하면 바로 입장됩니다.
                   </p>
                 ) : (
                   <p className="mt-0.5 text-slate-600">
@@ -91,7 +128,7 @@ export function PinLockScreen({
                 onClick={handleFillDefault}
                 className="px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                {authStatus.hintPin} 입력
+                {authStatus.hintPin} 바로입장
               </button>
             )}
           </div>
@@ -101,7 +138,7 @@ export function PinLockScreen({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label htmlFor="pin-input" className="text-sm font-medium text-slate-700">
-                비밀번호 입력
+                비밀번호 입력 ({expectedLength}자리 입력 시 자동 입장)
               </label>
               <button
                 type="button"
@@ -127,8 +164,8 @@ export function PinLockScreen({
               inputMode="numeric"
               autoFocus
               value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              placeholder="비밀번호 입력 (초기값: 0000)"
+              onChange={(e) => applyPinAndMaybeSubmit(e.target.value)}
+              placeholder="0을 4번 입력 (초기값: 0000)"
               className="w-full px-4 py-3 text-center text-xl font-mono font-semibold tracking-[0.35em] text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-colors tabular-nums"
             />
           </div>
@@ -153,7 +190,7 @@ export function PinLockScreen({
             ))}
             <button
               type="button"
-              onClick={() => setPin('')}
+              onClick={handleClear}
               className="h-11 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
             >
               전체 지움

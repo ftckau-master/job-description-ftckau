@@ -54,6 +54,8 @@ async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T
 export interface AuthStatusResponse {
   isDefaultPin: boolean;
   pinHintVisible: boolean;
+  pinLength: number;
+  isNumericPin: boolean;
   organization: string;
   documentTitle: string;
   hintPin: string | null;
