@@ -11,7 +11,7 @@ interface MemberManagerProps {
   onEditMember: (member: TeamMember) => void;
   onDeleteMember: (memberId: string) => Promise<void>;
   onSelectMemberTasks: (memberId: string) => void;
-  onAddTaskForMember: (memberId: string) => void;
+  onAddTaskForMember: (memberId: string, mode?: 'reference' | 'manual') => void;
 }
 
 export function MemberManager({
@@ -44,7 +44,7 @@ export function MemberManager({
           <h2 className="text-base font-bold text-slate-900">담당자 인원 현황</h2>
           <p className="text-xs text-slate-500 mt-0.5">
             {isAdmin
-              ? '이름, 담당 역할, 기준 연간시간을 추가·수정·삭제할 수 있습니다. 담당자 삭제 시 연결된 업무도 함께 정리됩니다.'
+              ? '이름, 담당 역할, 기준 연간시간을 추가·수정·삭제할 수 있습니다. 각 담당자별 기존 업무 참조 추가도 지원합니다.'
               : '팀 내 등록된 담당자별 연간 소요시간 및 Man-Month 현황을 확인할 수 있습니다.'}
           </p>
         </div>
@@ -105,34 +105,49 @@ export function MemberManager({
                     : 0;
                   const isConfirming = confirmDeleteId === member.id;
                   const isDeleting = deletingId === member.id;
+                  const grayed = Boolean(member.isGrayed);
 
                   return (
-                    <tr key={member.id} className="hover:bg-slate-50/70 transition-colors align-middle">
-                      <td className="py-3.5 px-4 font-bold text-slate-900 whitespace-nowrap">
-                        {member.name}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
-                        {member.department}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-700 min-w-[220px]">
-                        <div className="font-medium text-slate-900">{member.role}</div>
-                        {member.note && (
-                          <div className="text-xs text-slate-500 mt-0.5">{member.note}</div>
+                    <tr
+                      key={member.id}
+                      className={`transition-colors align-middle ${
+                        grayed
+                          ? 'bg-slate-100/75 hover:bg-slate-100 text-slate-400'
+                          : 'hover:bg-slate-50/70'
+                      }`}
+                    >
+                      <td className={`py-3.5 px-4 font-bold whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-900'}`}>
+                        <div>{member.name}</div>
+                        {grayed && (
+                          <div className="text-[11px] font-normal text-slate-400">이전 · 회색</div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                      <td className={`py-3.5 px-4 whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-600'}`}>
+                        {member.department}
+                      </td>
+                      <td className={`py-3.5 px-4 min-w-[220px] ${grayed ? 'text-slate-400' : 'text-slate-700'}`}>
+                        <div className={`font-medium ${grayed ? 'text-slate-400' : 'text-slate-900'}`}>
+                          {member.role}
+                        </div>
+                        {member.note && (
+                          <div className={`text-xs mt-0.5 ${grayed ? 'text-slate-400' : 'text-slate-500'}`}>
+                            {member.note}
+                          </div>
+                        )}
+                      </td>
+                      <td className={`py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-700'}`}>
                         {memberTasks.length}건
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                      <td className={`py-3.5 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-900'}`}>
                         {totalHours.toLocaleString('ko-KR', {
                           minimumFractionDigits: 1,
                           maximumFractionDigits: 1,
                         })}h
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
+                      <td className={`py-3.5 px-4 text-right font-mono tabular-nums text-xs whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-600'}`}>
                         {member.targetHours.toLocaleString('ko-KR')}h ({ratioPct}%)
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700 font-semibold whitespace-nowrap">
+                      <td className={`py-3.5 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-700'}`}>
                         {mm.toFixed(1)} MM
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -163,7 +178,11 @@ export function MemberManager({
                             <button
                               type="button"
                               onClick={() => onSelectMemberTasks(member.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                                grayed
+                                  ? 'text-slate-400 hover:bg-slate-200/70 hover:text-slate-600'
+                                  : 'text-slate-700 hover:bg-slate-100'
+                              }`}
                             >
                               <span>업무 보기</span>
                               <ArrowRight className="w-3 h-3" />
@@ -172,7 +191,12 @@ export function MemberManager({
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => onAddTaskForMember(member.id)}
+                                  onClick={() =>
+                                    onAddTaskForMember(
+                                      member.id,
+                                      memberTasks.length === 0 ? 'reference' : 'manual',
+                                    )
+                                  }
                                   aria-label={`${member.name} 업무 추가`}
                                   className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
                                 >

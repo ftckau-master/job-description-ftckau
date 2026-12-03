@@ -43,9 +43,19 @@ export const INITIAL_MEMBERS: TeamMember[] = [
     id: 'member-han',
     name: '한삼승',
     department: '본원_교육품질관리팀',
+    role: '교육품질 및 교관관리 담당 (이전)',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    isGrayed: true,
+    note: '고승희로 업무 복제 이관 (회색 처리 · 참조용)',
+  },
+  {
+    id: 'member-go',
+    name: '고승희',
+    department: '본원_교육품질관리팀',
     role: '교육품질 및 교관관리 담당',
     targetHours: STANDARD_ANNUAL_HOURS,
-    note: 'PDF 1페이지 기준 (휴가·공휴일 제외 순수 직무 2,144h)',
+    isGrayed: false,
+    note: '한삼승 업무 그대로 복제 이관 (순수 직무 2,144h)',
   },
   {
     id: 'member-jang-ms',
@@ -53,6 +63,7 @@ export const INITIAL_MEMBERS: TeamMember[] = [
     department: '본원_교육품질관리팀',
     role: '교육운영 및 파라과이 PMC사업 담당',
     targetHours: STANDARD_ANNUAL_HOURS,
+    isGrayed: false,
     note: 'PDF 2페이지 기준 (휴가·공휴일 제외 순수 직무 1,984h)',
   },
   {
@@ -61,6 +72,7 @@ export const INITIAL_MEMBERS: TeamMember[] = [
     department: '본원_교육품질관리팀',
     role: '학술강의·항공영어 및 체험운영 담당',
     targetHours: STANDARD_ANNUAL_HOURS,
+    isGrayed: false,
     note: 'PDF 3페이지 기준 (휴가·공휴일 제외 순수 직무 1,953h)',
   },
   {
@@ -69,19 +81,75 @@ export const INITIAL_MEMBERS: TeamMember[] = [
     department: '본원_교육품질관리팀',
     role: '담당 업무 배정 대기',
     targetHours: STANDARD_ANNUAL_HOURS,
+    isGrayed: false,
     note: 'PDF 4페이지 표기 인원 (세부업무 추가 가능)',
   },
   {
     id: 'member-lee',
     name: '이휘성',
     department: '본원_교육품질관리팀',
+    role: '과정운영·평가관리 및 일반행정 담당 (이전)',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    isGrayed: true,
+    note: '최재성으로 업무 복제 이관 (회색 처리 · 참조용)',
+  },
+  {
+    id: 'member-choi',
+    name: '최재성',
+    department: '본원_교육품질관리팀',
     role: '과정운영·평가관리 및 일반행정 담당',
     targetHours: STANDARD_ANNUAL_HOURS,
-    note: 'PDF 5페이지 기준 (휴가·공휴일 제외 순수 직무 1,955h)',
+    isGrayed: false,
+    note: '이휘성 업무 그대로 복제 이관 (순수 직무 1,955h)',
+  },
+  {
+    id: 'member-on',
+    name: '온세현',
+    department: '본원_교육품질관리팀',
+    role: '담당 업무 배정 대기',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    isGrayed: false,
+    note: '기존 업무 참조 선택 또는 직접 입력으로 업무 추가',
+  },
+  {
+    id: 'member-jung',
+    name: '정시은',
+    department: '본원_교육품질관리팀',
+    role: '담당 업무 배정 대기',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    isGrayed: false,
+    note: '기존 업무 참조 선택 또는 직접 입력으로 업무 추가',
+  },
+  {
+    id: 'member-jeon',
+    name: '전태민',
+    department: '본원_교육품질관리팀',
+    role: '담당 업무 배정 대기',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    isGrayed: false,
+    note: '기존 업무 참조 선택 또는 직접 입력으로 업무 추가',
+  },
+  {
+    id: 'member-new1',
+    name: '신임교관1',
+    department: '본원_교육품질관리팀',
+    role: '신임교관 업무 배정 대기',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    isGrayed: false,
+    note: '기존 업무 참조 선택 또는 직접 입력으로 업무 추가',
+  },
+  {
+    id: 'member-new2',
+    name: '신임교관2',
+    department: '본원_교육품질관리팀',
+    role: '신임교관 업무 배정 대기',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    isGrayed: false,
+    note: '기존 업무 참조 선택 또는 직접 입력으로 업무 추가',
   },
 ];
 
-export const INITIAL_TASKS: TaskItem[] = [
+const BASELINE_CORE_TASKS: TaskItem[] = [
   // 1. 한삼승 (20건, 순수 직무 총 2,144.0시간 / 휴가·공휴일 216.0시간 제외)
   {
     id: 'task-han-01',
@@ -1038,3 +1106,136 @@ export const INITIAL_TASKS: TaskItem[] = [
     annualHours: 312.0,
   },
 ];
+
+function cloneTasksForMember(
+  sourceTasks: TaskItem[],
+  targetMemberId: string,
+  idPrefix: string,
+): TaskItem[] {
+  return sourceTasks.map((task, index) => ({
+    ...task,
+    id: `${idPrefix}-${String(index + 1).padStart(2, '0')}`,
+    memberId: targetMemberId,
+  }));
+}
+
+const HAN_CLONED_FOR_GO = cloneTasksForMember(
+  BASELINE_CORE_TASKS.filter((t) => t.memberId === 'member-han'),
+  'member-go',
+  'task-go',
+);
+
+const LEE_CLONED_FOR_CHOI = cloneTasksForMember(
+  BASELINE_CORE_TASKS.filter((t) => t.memberId === 'member-lee'),
+  'member-choi',
+  'task-choi',
+);
+
+export const INITIAL_TASKS: TaskItem[] = [
+  ...BASELINE_CORE_TASKS.filter((t) => t.memberId === 'member-han'),
+  ...HAN_CLONED_FOR_GO,
+  ...BASELINE_CORE_TASKS.filter((t) => t.memberId === 'member-jang-ms'),
+  ...BASELINE_CORE_TASKS.filter((t) => t.memberId === 'member-jang-hs'),
+  ...BASELINE_CORE_TASKS.filter((t) => t.memberId === 'member-lee'),
+  ...LEE_CLONED_FOR_CHOI,
+];
+
+function insertMemberAfter(
+  list: TeamMember[],
+  afterMemberId: string,
+  newMember: TeamMember,
+): TeamMember[] {
+  if (list.some((m) => m.id === newMember.id || m.name === newMember.name)) {
+    return list;
+  }
+  const idx = list.findIndex((m) => m.id === afterMemberId);
+  if (idx === -1) {
+    return [...list, { ...newMember }];
+  }
+  const next = [...list];
+  next.splice(idx + 1, 0, { ...newMember });
+  return next;
+}
+
+export function migrateDashboardRoster(
+  existingMembers: TeamMember[],
+  existingTasks: TaskItem[],
+): { members: TeamMember[]; tasks: TaskItem[] } {
+  const removedSet = new Set(REMOVED_HOLIDAY_TASK_IDS);
+  let tasks = existingTasks.filter((t) => !removedSet.has(t.id));
+
+  const initialMemberMap = new Map(INITIAL_MEMBERS.map((m) => [m.id, m]));
+  let members: TeamMember[] = existingMembers.map((m): TeamMember => {
+    const baseline = initialMemberMap.get(m.id);
+    const shouldGray = m.id === 'member-han' || m.id === 'member-lee';
+    return {
+      ...m,
+      targetHours: m.targetHours === 2080 || !m.targetHours ? STANDARD_ANNUAL_HOURS : m.targetHours,
+      isGrayed: shouldGray ? true : Boolean(m.isGrayed),
+      role: shouldGray && baseline ? baseline.role : m.role,
+      note: baseline && (m.note?.includes('PDF') || !m.note) ? baseline.note : m.note,
+    };
+  });
+
+  const goDef = initialMemberMap.get('member-go');
+  if (goDef) {
+    const hadGo = members.some((m) => m.id === goDef.id || m.name === goDef.name);
+    members = insertMemberAfter(members, 'member-han', goDef);
+    if (!hadGo && !tasks.some((t) => t.memberId === goDef.id)) {
+      const hanTasks = tasks.filter((t) => t.memberId === 'member-han');
+      const source = hanTasks.length > 0
+        ? hanTasks
+        : BASELINE_CORE_TASKS.filter((t) => t.memberId === 'member-han');
+      const cloned = cloneTasksForMember(source, goDef.id, 'task-go');
+      const lastHanIdx = tasks.reduce(
+        (acc, t, i) => (t.memberId === 'member-han' ? i : acc),
+        -1,
+      );
+      if (lastHanIdx !== -1) {
+        tasks = [
+          ...tasks.slice(0, lastHanIdx + 1),
+          ...cloned,
+          ...tasks.slice(lastHanIdx + 1),
+        ];
+      } else {
+        tasks = [...tasks, ...cloned];
+      }
+    }
+  }
+
+  const choiDef = initialMemberMap.get('member-choi');
+  if (choiDef) {
+    const hadChoi = members.some((m) => m.id === choiDef.id || m.name === choiDef.name);
+    members = insertMemberAfter(members, 'member-lee', choiDef);
+    if (!hadChoi && !tasks.some((t) => t.memberId === choiDef.id)) {
+      const leeTasks = tasks.filter((t) => t.memberId === 'member-lee');
+      const source = leeTasks.length > 0
+        ? leeTasks
+        : BASELINE_CORE_TASKS.filter((t) => t.memberId === 'member-lee');
+      const cloned = cloneTasksForMember(source, choiDef.id, 'task-choi');
+      const lastLeeIdx = tasks.reduce(
+        (acc, t, i) => (t.memberId === 'member-lee' ? i : acc),
+        -1,
+      );
+      if (lastLeeIdx !== -1) {
+        tasks = [
+          ...tasks.slice(0, lastLeeIdx + 1),
+          ...cloned,
+          ...tasks.slice(lastLeeIdx + 1),
+        ];
+      } else {
+        tasks = [...tasks, ...cloned];
+      }
+    }
+  }
+
+  for (const newId of ['member-on', 'member-jung', 'member-jeon', 'member-new1', 'member-new2']) {
+    const def = initialMemberMap.get(newId);
+    if (def && !members.some((m) => m.id === def.id || m.name === def.name)) {
+      members.push({ ...def });
+    }
+  }
+
+  return { members, tasks };
+}
+

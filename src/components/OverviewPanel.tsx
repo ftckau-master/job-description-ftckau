@@ -18,15 +18,26 @@ interface OverviewPanelProps {
   members: TeamMember[];
   tasks: TaskItem[];
   onSelectMember: (memberId: string) => void;
-  onAddTaskForMember: (memberId: string) => void;
+  onAddTaskForMember: (memberId: string, mode?: 'reference' | 'manual') => void;
   onAddMember: () => void;
 }
 
-function getWorkloadStatus(hours: number, targetHours: number): {
+function getWorkloadStatus(
+  hours: number,
+  targetHours: number,
+  isGrayed?: boolean,
+): {
   label: string;
   textClass: string;
   barClass: string;
 } {
+  if (isGrayed) {
+    return {
+      label: '이전·회색',
+      textClass: 'text-slate-400',
+      barClass: 'bg-slate-300',
+    };
+  }
   if (hours === 0) {
     return {
       label: '미배정',
@@ -72,7 +83,7 @@ export function OverviewPanel({
     const baseHours = member.targetHours || STANDARD_ANNUAL_HOURS;
     const manMonth = calculateManMonth(totalHours, baseHours);
     const utilizationPct = baseHours > 0 ? Math.round((totalHours / baseHours) * 100) : 0;
-    const status = getWorkloadStatus(totalHours, baseHours);
+    const status = getWorkloadStatus(totalHours, baseHours, member.isGrayed);
     return {
       member,
       taskCount: memberTasks.length,
@@ -84,13 +95,18 @@ export function OverviewPanel({
     };
   });
 
+  const activeMemberIds = new Set(members.filter((m) => !m.isGrayed).map((m) => m.id));
+  const activeRosterSummaries = memberSummaries.filter((m) => !m.member.isGrayed);
+  const grayedCount = members.length - activeRosterSummaries.length;
+  const activeTasks = tasks.filter((t) => activeMemberIds.has(t.memberId));
+
   const totalAnnualHours = Math.round(
-    tasks.reduce((sum, t) => sum + t.annualHours, 0) * 10,
+    activeTasks.reduce((sum, t) => sum + t.annualHours, 0) * 10,
   ) / 10;
   const totalManMonth = calculateManMonth(totalAnnualHours, STANDARD_ANNUAL_HOURS);
-  const activeMembers = memberSummaries.filter((m) => m.totalHours > 0);
-  const avgActiveHours = activeMembers.length > 0
-    ? Math.round((totalAnnualHours / activeMembers.length) * 10) / 10
+  const assignedActiveMembers = activeRosterSummaries.filter((m) => m.totalHours > 0);
+  const avgActiveHours = assignedActiveMembers.length > 0
+    ? Math.round((totalAnnualHours / assignedActiveMembers.length) * 10) / 10
     : 0;
   const avgUtilizationPct = avgActiveHours > 0
     ? Math.round((avgActiveHours / STANDARD_ANNUAL_HOURS) * 100)
@@ -101,9 +117,9 @@ export function OverviewPanel({
     ...memberSummaries.map((m) => m.totalHours),
   );
 
-  // Category aggregation
+  // Category aggregation (based on current active team workload)
   const categoryMap = new Map<string, { hours: number; count: number }>();
-  for (const task of tasks) {
+  for (const task of activeTasks) {
     const prev = categoryMap.get(task.majorCategory) ?? { hours: 0, count: 0 };
     categoryMap.set(task.majorCategory, {
       hours: Math.round((prev.hours + task.annualHours) * 10) / 10,
@@ -185,12 +201,14 @@ export function OverviewPanel({
       {/* 4-column KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <p className="text-xs font-medium text-slate-500">팀 연간 총 소요시간 (순수 직무)</p>
+          <p className="text-xs font-medium text-slate-500">팀 연간 총 소요시간 (현행)</p>
           <p className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
             {totalAnnualHours.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
             <span className="ml-1 text-sm font-sans font-medium text-slate-500">시간</span>
           </p>
-          <p className="mt-1.5 text-xs text-slate-500">휴가·공휴일 제외 전체 직무 합산</p>
+          <p className="mt-1.5 text-xs text-slate-500">
+            {grayedCount > 0 ? '이전·회색 인원 제외 현행 합산' : '휴가·공휴일 제외 전체 직무 합산'}
+          </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
@@ -205,15 +223,16 @@ export function OverviewPanel({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <p className="text-xs font-medium text-slate-500">등록 담당자 / 세부업무</p>
+          <p className="text-xs font-medium text-slate-500">현행 담당자 / 세부업무</p>
           <p className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-            {members.length}
+            {activeRosterSummaries.length}
             <span className="mx-1 text-sm font-sans font-medium text-slate-500">명 ·</span>
-            {tasks.length}
+            {activeTasks.length}
             <span className="ml-1 text-sm font-sans font-medium text-slate-500">건</span>
           </p>
           <p className="mt-1.5 text-xs text-slate-500">
-            배정 완료 {activeMembers.length}명 · 미배정 {members.length - activeMembers.length}명
+            배정 {assignedActiveMembers.length}명 · 미배정 {activeRosterSummaries.length - assignedActiveMembers.length}명
+            {grayedCount > 0 ? ` · 이전 ${grayedCount}명` : ''}
           </p>
         </div>
 
@@ -261,45 +280,58 @@ export function OverviewPanel({
               )}
             </div>
           ) : (
-            <div className="mt-5 space-y-4 flex-1">
+            <div className="mt-5 space-y-2.5 flex-1">
               {memberSummaries.map(({ member, taskCount, totalHours, baseHours, manMonth, utilizationPct, status }) => {
                 const widthPct = Math.min(100, (totalHours / maxMemberHours) * 100);
                 const targetPct = Math.min(100, (baseHours / maxMemberHours) * 100);
+                const grayed = Boolean(member.isGrayed);
                 return (
                   <button
                     key={member.id}
                     type="button"
                     onClick={() => onSelectMember(member.id)}
-                    className="w-full text-left group rounded-lg p-2.5 -mx-2.5 hover:bg-slate-50 transition-colors cursor-pointer"
+                    className={`w-full text-left group rounded-lg p-2.5 -mx-2.5 transition-colors cursor-pointer ${
+                      grayed
+                        ? 'bg-slate-100/75 hover:bg-slate-100 text-slate-400'
+                        : 'hover:bg-slate-50'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-4 mb-1.5">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-sm font-semibold text-slate-900 group-hover:text-blue-700 transition-colors whitespace-nowrap">
+                        <span
+                          className={`text-sm font-semibold transition-colors whitespace-nowrap ${
+                            grayed
+                              ? 'text-slate-400 group-hover:text-slate-600'
+                              : 'text-slate-900 group-hover:text-blue-700'
+                          }`}
+                        >
                           {member.name}
                         </span>
-                        <span className="text-xs text-slate-400" aria-hidden="true">·</span>
-                        <span className="text-xs text-slate-500 truncate">{member.role}</span>
+                        <span className="text-xs text-slate-300" aria-hidden="true">·</span>
+                        <span className={`text-xs truncate ${grayed ? 'text-slate-400' : 'text-slate-500'}`}>
+                          {member.role}
+                        </span>
                       </div>
                       <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums text-xs">
-                        <span className="text-slate-500">{taskCount}건</span>
+                        <span className={grayed ? 'text-slate-400' : 'text-slate-500'}>{taskCount}건</span>
                         <span className={`font-sans font-semibold ${status.textClass}`}>
                           {status.label} ({utilizationPct}%)
                         </span>
-                        <span className="font-bold text-slate-900 w-20 text-right">
+                        <span className={`font-bold w-20 text-right ${grayed ? 'text-slate-400' : 'text-slate-900'}`}>
                           {totalHours.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}h
                         </span>
-                        <span className="text-slate-500 w-14 text-right">
+                        <span className={`w-14 text-right ${grayed ? 'text-slate-400' : 'text-slate-500'}`}>
                           {manMonth.toFixed(1)} MM
                         </span>
                       </div>
                     </div>
-                    <div className="relative h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div className={`relative h-2.5 rounded-full overflow-hidden ${grayed ? 'bg-slate-200/70' : 'bg-slate-100'}`}>
                       <div
                         className={`h-full rounded-full transition-all duration-300 ${status.barClass}`}
                         style={{ width: `${widthPct}%` }}
                       />
                       <div
-                        className="absolute top-0 bottom-0 w-px bg-slate-500/90"
+                        className={`absolute top-0 bottom-0 w-px ${grayed ? 'bg-slate-400/70' : 'bg-slate-500/90'}`}
                         style={{ left: `${targetPct}%` }}
                         title={`2027년 기준시간 ${baseHours.toLocaleString('ko-KR')}h`}
                       />
@@ -316,7 +348,7 @@ export function OverviewPanel({
           <div className="pb-4 border-b border-slate-100">
             <h2 className="text-base font-bold text-slate-900">대분류별 업무 비중</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              휴가·공휴일 제외 순수 직무 대분류별 연간 시간 및 비중
+              현행 인원 기준 대분류별 연간 시간 및 비중
             </p>
           </div>
 
@@ -388,53 +420,76 @@ export function OverviewPanel({
         </div>
 
         <div className="mt-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {memberSummaries.map(({ member, taskCount, totalHours, manMonth, utilizationPct, status }) => (
-            <div
-              key={member.id}
-              className="border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900">{member.name}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">{member.role}</p>
+          {memberSummaries.map(({ member, taskCount, totalHours, manMonth, utilizationPct, status }) => {
+            const grayed = Boolean(member.isGrayed);
+            return (
+              <div
+                key={member.id}
+                className={`border rounded-xl p-4 flex flex-col justify-between gap-4 transition-colors ${
+                  grayed
+                    ? 'bg-slate-100/80 border-slate-200 text-slate-400'
+                    : 'bg-white border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className={`text-base font-bold ${grayed ? 'text-slate-500' : 'text-slate-900'}`}>
+                        {member.name}
+                      </h3>
+                      <p className={`text-xs mt-0.5 ${grayed ? 'text-slate-400' : 'text-slate-500'}`}>
+                        {member.role}
+                      </p>
+                    </div>
+                    <span className={`text-xs font-semibold ${status.textClass} whitespace-nowrap font-mono tabular-nums`}>
+                      {status.label} · {utilizationPct}%
+                    </span>
                   </div>
-                  <span className={`text-xs font-semibold ${status.textClass} whitespace-nowrap font-mono tabular-nums`}>
-                    {status.label} · {utilizationPct}%
-                  </span>
+                  <div
+                    className={`mt-4 pt-3 border-t flex items-center justify-between text-xs ${
+                      grayed ? 'border-slate-200/80' : 'border-slate-100'
+                    }`}
+                  >
+                    <span className={grayed ? 'text-slate-400' : 'text-slate-500'}>
+                      세부업무{' '}
+                      <strong className={`font-mono tabular-nums ${grayed ? 'text-slate-500' : 'text-slate-900'}`}>
+                        {taskCount}
+                      </strong>
+                      건
+                    </span>
+                    <span className={`font-mono font-semibold tabular-nums ${grayed ? 'text-slate-500' : 'text-slate-900'}`}>
+                      {totalHours.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}h · {manMonth.toFixed(1)} MM
+                    </span>
+                  </div>
                 </div>
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="text-slate-500">
-                    세부업무 <strong className="font-mono text-slate-900 tabular-nums">{taskCount}</strong>건
-                  </span>
-                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                    {totalHours.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}h · {manMonth.toFixed(1)} MM
-                  </span>
-                </div>
-              </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onSelectMember(member.id)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <span>업무 내역 보기</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-                {isAdmin && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => onAddTaskForMember(member.id)}
-                    className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    onClick={() => onSelectMember(member.id)}
+                    className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      grayed
+                        ? 'text-slate-500 bg-slate-200/70 hover:bg-slate-200'
+                        : 'text-slate-700 bg-slate-50 hover:bg-slate-100'
+                    }`}
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>업무 추가</span>
+                    <span>업무 내역 보기</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
-                )}
+                  {isAdmin && !grayed && (
+                    <button
+                      type="button"
+                      onClick={() => onAddTaskForMember(member.id, taskCount === 0 ? 'reference' : 'manual')}
+                      className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{taskCount === 0 ? '참조/직접 추가' : '업무 추가'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>

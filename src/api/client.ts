@@ -4,12 +4,13 @@ import {
   INITIAL_MEMBERS,
   INITIAL_TASKS,
   ORGANIZATION_NAME,
-  REMOVED_HOLIDAY_TASK_IDS,
+  migrateDashboardRoster,
 } from '../data/initialData.ts';
 import type {
   CycleType,
   DashboardPayload,
   PinRevealResponse,
+  TaskCreateInput,
   TaskItem,
   TeamMember,
 } from '../types/dashboard.ts';
@@ -99,22 +100,14 @@ function loadLocalDb(): LocalDbState {
       return initial;
     }
     const parsed = JSON.parse(raw) as Partial<LocalDbState>;
-    const initialMemberMap = new Map(INITIAL_MEMBERS.map((m) => [m.id, m]));
     let members = Array.isArray(parsed.members) ? parsed.members : structuredClone(INITIAL_MEMBERS);
     let tasks = Array.isArray(parsed.tasks) ? parsed.tasks : structuredClone(INITIAL_TASKS);
-    const needs2027Migration = parsed.standardVersion !== STANDARD_VERSION;
+    const needsMigration = parsed.standardVersion !== STANDARD_VERSION;
 
-    if (needs2027Migration) {
-      const removedSet = new Set(REMOVED_HOLIDAY_TASK_IDS);
-      tasks = tasks.filter((t) => !removedSet.has(t.id));
-      members = members.map((m) => {
-        const baseline = initialMemberMap.get(m.id);
-        return {
-          ...m,
-          targetHours: m.targetHours === 2080 || !m.targetHours ? STANDARD_ANNUAL_HOURS : m.targetHours,
-          note: baseline && m.note?.includes('PDF') ? baseline.note : m.note,
-        };
-      });
+    if (needsMigration) {
+      const migratedRoster = migrateDashboardRoster(members, tasks);
+      members = migratedRoster.members;
+      tasks = migratedRoster.tasks;
     }
 
     const migrated: LocalDbState = {
@@ -127,7 +120,7 @@ function loadLocalDb(): LocalDbState {
       tasks,
     };
 
-    if (needs2027Migration) {
+    if (needsMigration) {
       localStorage.setItem(LOCAL_DB_STORAGE_KEY, JSON.stringify(migrated));
     }
 
@@ -444,6 +437,7 @@ export async function createMember(payload: {
   department: string;
   role: string;
   targetHours: number;
+  isGrayed?: boolean;
   note?: string;
 }): Promise<TeamMember> {
   try {
@@ -466,6 +460,7 @@ export async function createMember(payload: {
       department: payload.department.trim() || '본원_교육품질관리팀',
       role: payload.role.trim() || '담당 업무',
       targetHours: payload.targetHours > 0 ? payload.targetHours : STANDARD_ANNUAL_HOURS,
+      isGrayed: Boolean(payload.isGrayed),
       note: payload.note?.trim() ?? '',
     };
     db.members.push(created);
@@ -498,6 +493,7 @@ export async function updateMember(
     if (payload.department) member.department = payload.department.trim();
     if (payload.role !== undefined) member.role = payload.role.trim();
     if (payload.targetHours && payload.targetHours > 0) member.targetHours = payload.targetHours;
+    if (typeof payload.isGrayed === 'boolean') member.isGrayed = payload.isGrayed;
     if (payload.note !== undefined) member.note = payload.note.trim();
     saveLocalDb(db);
     return { ...member };
@@ -558,6 +554,45 @@ export async function createTask(payload: {
       note: payload.note?.trim() ?? '',
     };
     db.tasks.push(created);
+    saveLocalDb(db);
+    return created;
+  }
+}
+
+export async function createTasksBatch(items: TaskCreateInput[]): Promise<TaskItem[]> {
+  try {
+    const res = await requestApi<{ tasks: TaskItem[] }>('/api/tasks/batch', {
+      method: 'POST',
+      body: JSON.stringify({ tasks: items }),
+    });
+    return res.tasks;
+  } catch (err) {
+    if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
+    const db = loadLocalDb();
+    if (items.length === 0) {
+      throw new Error('추가할 업무 항목을 선택해주세요.');
+    }
+    const created: TaskItem[] = items.map((payload) => {
+      const annualHours =
+        typeof payload.annualHours === 'number' && payload.annualHours > 0
+          ? Math.round(payload.annualHours * 10) / 10
+          : calculateAnnualHours(payload.cycle, payload.frequency, payload.hoursPerUnit);
+      return {
+        id: generateLocalId('task'),
+        memberId: payload.memberId,
+        majorCategory: payload.majorCategory.trim(),
+        minorCategory: payload.minorCategory.trim(),
+        detailTask: payload.detailTask.trim(),
+        basis: payload.basis.trim(),
+        cycle: payload.cycle,
+        frequency: payload.frequency,
+        hoursPerUnit: payload.hoursPerUnit,
+        annualHours,
+        note: payload.note?.trim() ?? '',
+      };
+    });
+    db.tasks.push(...created);
     saveLocalDb(db);
     return created;
   }

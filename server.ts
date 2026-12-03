@@ -11,7 +11,7 @@ import {
   INITIAL_MEMBERS,
   INITIAL_TASKS,
   ORGANIZATION_NAME,
-  REMOVED_HOLIDAY_TASK_IDS,
+  migrateDashboardRoster,
 } from './src/data/initialData.ts';
 import type { CycleType, TaskItem, TeamMember } from './src/types/dashboard.ts';
 import {
@@ -62,26 +62,18 @@ function loadState(): StoredState {
     }
     const raw = fs.readFileSync(DATA_FILE, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<StoredState>;
-    const initialMemberMap = new Map(INITIAL_MEMBERS.map((m) => [m.id, m]));
     let members: TeamMember[] = Array.isArray(parsed.members)
       ? parsed.members
       : structuredClone(INITIAL_MEMBERS);
     let tasks: TaskItem[] = Array.isArray(parsed.tasks)
       ? parsed.tasks
       : structuredClone(INITIAL_TASKS);
-    const needs2027Migration = parsed.standardVersion !== STANDARD_VERSION;
+    const needsMigration = parsed.standardVersion !== STANDARD_VERSION;
 
-    if (needs2027Migration) {
-      const removedSet = new Set(REMOVED_HOLIDAY_TASK_IDS);
-      tasks = tasks.filter((t) => !removedSet.has(t.id));
-      members = members.map((m) => {
-        const baseline = initialMemberMap.get(m.id);
-        return {
-          ...m,
-          targetHours: m.targetHours === 2080 || !m.targetHours ? STANDARD_ANNUAL_HOURS : m.targetHours,
-          note: baseline && m.note?.includes('PDF') ? baseline.note : m.note,
-        };
-      });
+    if (needsMigration) {
+      const migratedRoster = migrateDashboardRoster(members, tasks);
+      members = migratedRoster.members;
+      tasks = migratedRoster.tasks;
     }
 
     const migrated: StoredState = {
@@ -94,7 +86,7 @@ function loadState(): StoredState {
       tasks,
     };
 
-    if (needs2027Migration) {
+    if (needsMigration) {
       fs.writeFileSync(DATA_FILE, JSON.stringify(migrated, null, 2), 'utf-8');
     }
 
@@ -306,6 +298,7 @@ async function startServer(): Promise<void> {
       Number(req.body?.targetHours) > 0
         ? Number(req.body.targetHours)
         : STANDARD_ANNUAL_HOURS;
+    const isGrayed = Boolean(req.body?.isGrayed);
     const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
 
     if (!name) {
@@ -323,6 +316,7 @@ async function startServer(): Promise<void> {
       department,
       role,
       targetHours,
+      isGrayed,
       note,
     };
     db.members.push(newMember);
@@ -355,6 +349,9 @@ async function startServer(): Promise<void> {
     }
     if (Number(req.body?.targetHours) > 0) {
       member.targetHours = Number(req.body.targetHours);
+    }
+    if (typeof req.body?.isGrayed === 'boolean') {
+      member.isGrayed = req.body.isGrayed;
     }
     if (typeof req.body?.note === 'string') {
       member.note = req.body.note.trim();
@@ -426,6 +423,65 @@ async function startServer(): Promise<void> {
     db.tasks.push(newTask);
     saveState(db);
     res.status(201).json(newTask);
+  });
+
+  app.post('/api/tasks/batch', requireAuth, requireAdmin, (req: Request, res: Response) => {
+    const rawItems = Array.isArray(req.body?.tasks) ? req.body.tasks : [];
+    if (rawItems.length === 0) {
+      res.status(400).json({ error: '추가할 업무 항목을 선택해주세요.' });
+      return;
+    }
+
+    const created: TaskItem[] = [];
+    for (const item of rawItems) {
+      const memberId = typeof item?.memberId === 'string' ? item.memberId.trim() : '';
+      const majorCategory = typeof item?.majorCategory === 'string' ? item.majorCategory.trim() : '';
+      const minorCategory = typeof item?.minorCategory === 'string' ? item.minorCategory.trim() : '';
+      const detailTask = typeof item?.detailTask === 'string' ? item.detailTask.trim() : '';
+      const basis = typeof item?.basis === 'string' ? item.basis.trim() : '';
+      const cycle = item?.cycle;
+      const frequency = Number(item?.frequency);
+      const hoursPerUnit = Number(item?.hoursPerUnit);
+      const note = typeof item?.note === 'string' ? item.note.trim() : '';
+
+      if (
+        !db.members.some((m) => m.id === memberId) ||
+        !majorCategory ||
+        !minorCategory ||
+        !detailTask ||
+        !basis ||
+        !isValidCycle(cycle) ||
+        !Number.isFinite(frequency) ||
+        frequency <= 0 ||
+        !Number.isFinite(hoursPerUnit) ||
+        hoursPerUnit <= 0
+      ) {
+        res.status(400).json({ error: '선택한 업무 항목 중 유효하지 않은 데이터가 포함되어 있습니다.' });
+        return;
+      }
+
+      const annualHours = typeof item?.annualHours === 'number' && item.annualHours > 0
+        ? Math.round(item.annualHours * 10) / 10
+        : calculateAnnualHours(cycle, frequency, hoursPerUnit);
+
+      created.push({
+        id: `task-${crypto.randomUUID().slice(0, 8)}`,
+        memberId,
+        majorCategory,
+        minorCategory,
+        detailTask,
+        basis,
+        cycle,
+        frequency,
+        hoursPerUnit,
+        annualHours,
+        note,
+      });
+    }
+
+    db.tasks.push(...created);
+    saveState(db);
+    res.status(201).json({ tasks: created });
   });
 
   app.put('/api/tasks/:id', requireAuth, requireAdmin, (req: Request, res: Response) => {

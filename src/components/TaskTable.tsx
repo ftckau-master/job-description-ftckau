@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Copy, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { CycleType, TaskItem, TeamMember } from '../types/dashboard.ts';
 import { STANDARD_ANNUAL_HOURS, calculateManMonth } from '../types/dashboard.ts';
 
@@ -9,7 +9,7 @@ interface TaskTableProps {
   tasks: TaskItem[];
   selectedMemberId: string;
   onChangeMemberFilter: (memberId: string) => void;
-  onAddTask: (defaultMemberId?: string) => void;
+  onAddTask: (defaultMemberId?: string, mode?: 'reference' | 'manual') => void;
   onEditTask: (task: TaskItem) => void;
   onDeleteTask: (taskId: string) => Promise<void>;
 }
@@ -121,7 +121,7 @@ export function TaskTable({
               <option value="all">전체 담당자 ({members.length}명)</option>
               {members.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.name}
+                  {m.name}{m.isGrayed ? ' (이전·회색)' : ''}
                 </option>
               ))}
             </select>
@@ -159,14 +159,28 @@ export function TaskTable({
           </div>
 
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => onAddTask(selectedMemberId !== 'all' ? selectedMemberId : undefined)}
-              className="inline-flex items-center gap-1.5 h-10 px-4 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>업무 추가</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  onAddTask(selectedMemberId !== 'all' ? selectedMemberId : undefined, 'reference')
+                }
+                className="inline-flex items-center gap-1.5 h-10 px-3.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>기존 업무 참조</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onAddTask(selectedMemberId !== 'all' ? selectedMemberId : undefined, 'manual')
+                }
+                className="inline-flex items-center gap-1.5 h-10 px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>직접 입력 추가</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -175,8 +189,10 @@ export function TaskTable({
           <div className="flex items-center gap-2">
             <span>
               조회 대상:{' '}
-              <strong className="text-slate-900">
-                {selectedMember ? `${selectedMember.name} (${selectedMember.role})` : '전체 팀원'}
+              <strong className={selectedMember?.isGrayed ? 'text-slate-500' : 'text-slate-900'}>
+                {selectedMember
+                  ? `${selectedMember.name} (${selectedMember.role})`
+                  : '전체 등록 인원 (이전 인원 포함)'}
               </strong>
             </span>
             <span className="text-slate-300" aria-hidden="true">·</span>
@@ -209,9 +225,11 @@ export function TaskTable({
                 : '조건에 일치하는 업무 내역이 없습니다.'}
             </p>
             <p className="mt-1 text-sm text-slate-500">
-              우측 상단 또는 아래 버튼을 눌러 새로운 직무 분석 항목을 등록하세요.
+              {isAdmin
+                ? '기존 담당자의 업무를 참조해 선택 추가하거나 새 업무를 직접 입력할 수 있습니다.'
+                : '관리자 모드에서 기존 업무를 참조하거나 직접 입력하여 업무를 등록할 수 있습니다.'}
             </p>
-            <div className="mt-5 flex items-center justify-center gap-2">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
               {(searchQuery || majorFilter !== 'all' || cycleFilter !== 'all') && (
                 <button
                   type="button"
@@ -226,14 +244,28 @@ export function TaskTable({
                 </button>
               )}
               {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => onAddTask(selectedMemberId !== 'all' ? selectedMemberId : undefined)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{selectedMember ? `${selectedMember.name} 업무 추가` : '새 업무 추가'}</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAddTask(selectedMemberId !== 'all' ? selectedMemberId : undefined, 'reference')
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>기존 업무 참조하여 추가</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAddTask(selectedMemberId !== 'all' ? selectedMemberId : undefined, 'manual')
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{selectedMember ? `${selectedMember.name} 직접 입력 추가` : '새 업무 직접 입력'}</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -256,36 +288,49 @@ export function TaskTable({
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredTasks.map((task) => {
                   const member = memberById.get(task.memberId);
+                  const grayed = Boolean(member?.isGrayed);
                   const isConfirming = confirmDeleteId === task.id;
                   const isDeleting = deletingId === task.id;
                   return (
-                    <tr key={task.id} className="hover:bg-slate-50/70 transition-colors align-top">
-                      <td className="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">
-                        {member?.name ?? '미지정'}
+                    <tr
+                      key={task.id}
+                      className={`transition-colors align-top ${
+                        grayed
+                          ? 'bg-slate-100/70 hover:bg-slate-100 text-slate-400'
+                          : 'hover:bg-slate-50/70'
+                      }`}
+                    >
+                      <td className={`py-3 px-4 font-semibold whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-900'}`}>
+                        <div>{member?.name ?? '미지정'}</div>
+                        {grayed && <div className="text-[11px] font-normal text-slate-400">이전·회색</div>}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="text-slate-800 font-medium">{task.minorCategory}</div>
-                        <div className="text-xs text-slate-500">{task.majorCategory}</div>
+                        <div className={`font-medium ${grayed ? 'text-slate-400' : 'text-slate-800'}`}>
+                          {task.minorCategory}
+                        </div>
+                        <div className={`text-xs ${grayed ? 'text-slate-400' : 'text-slate-500'}`}>
+                          {task.majorCategory}
+                        </div>
                       </td>
-                      <td className="py-3 px-4 font-medium text-slate-900 min-w-[140px]">
+                      <td className={`py-3 px-4 font-medium min-w-[140px] ${grayed ? 'text-slate-400' : 'text-slate-900'}`}>
                         {task.detailTask}
                       </td>
-                      <td className="py-3 px-4 text-slate-600 min-w-[220px] max-w-md leading-relaxed">
+                      <td className={`py-3 px-4 min-w-[220px] max-w-md leading-relaxed ${grayed ? 'text-slate-400' : 'text-slate-600'}`}>
                         {task.basis}
                         {task.note && (
                           <div className="mt-1 text-xs text-slate-400">비고: {task.note}</div>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-center text-slate-700 whitespace-nowrap">
+                      <td className={`py-3 px-3 text-center whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-700'}`}>
                         {task.cycle}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                      <td className={`py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-700'}`}>
                         {task.frequency}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                      <td className={`py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-700'}`}>
                         {task.hoursPerUnit.toFixed(1)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                      <td className={`py-3 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${grayed ? 'text-slate-400' : 'text-slate-900'}`}>
                         {task.annualHours.toLocaleString('ko-KR', {
                           minimumFractionDigits: 1,
                           maximumFractionDigits: 1,

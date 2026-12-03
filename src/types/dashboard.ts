@@ -8,7 +8,7 @@ export const STANDARD_LEAVE_DAYS = 16;
 export const STANDARD_WORKING_DAYS = 229;
 export const STANDARD_HOURS_PER_DAY = 8;
 export const STANDARD_ANNUAL_HOURS = STANDARD_WORKING_DAYS * STANDARD_HOURS_PER_DAY; // 1,832시간
-export const STANDARD_VERSION = 2027;
+export const STANDARD_VERSION = 202702;
 
 export interface TeamMember {
   id: string;
@@ -16,6 +16,7 @@ export interface TeamMember {
   department: string;
   role: string;
   targetHours: number;
+  isGrayed?: boolean;
   note?: string;
 }
 
@@ -32,6 +33,8 @@ export interface TaskItem {
   annualHours: number; // 연간 소요시간
   note?: string; // 비고
 }
+
+export type TaskCreateInput = Omit<TaskItem, 'id'>;
 
 export interface DashboardPayload {
   organization: string;

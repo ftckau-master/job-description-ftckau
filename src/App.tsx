@@ -15,6 +15,7 @@ import {
 import {
   createMember,
   createTask,
+  createTasksBatch,
   deleteMember,
   deleteTask,
   fetchAdminStatus,
@@ -45,7 +46,7 @@ import {
 import { OverviewPanel } from './components/OverviewPanel.tsx';
 import { PinLockScreen } from './components/PinLockScreen.tsx';
 import { TaskTable } from './components/TaskTable.tsx';
-import type { CycleType, TaskItem, TeamMember } from './types/dashboard.ts';
+import type { TaskCreateInput, TaskItem, TeamMember } from './types/dashboard.ts';
 
 type ActiveTab = 'overview' | 'tasks' | 'members' | 'document';
 
@@ -69,6 +70,7 @@ export default function App() {
   // Modal states
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [taskModalMemberId, setTaskModalMemberId] = useState<string | undefined>(undefined);
+  const [taskModalMode, setTaskModalMode] = useState<'reference' | 'manual'>('reference');
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
 
   const [memberModalOpen, setMemberModalOpen] = useState(false);
@@ -206,6 +208,7 @@ export default function App() {
     department: string;
     role: string;
     targetHours: number;
+    isGrayed: boolean;
     note?: string;
   }) => {
     if (editingMember) {
@@ -231,18 +234,7 @@ export default function App() {
   };
 
   // Task Handlers (Admin only)
-  const handleSaveTask = async (payload: {
-    memberId: string;
-    majorCategory: string;
-    minorCategory: string;
-    detailTask: string;
-    basis: string;
-    cycle: CycleType;
-    frequency: number;
-    hoursPerUnit: number;
-    annualHours: number;
-    note?: string;
-  }) => {
+  const handleSaveTask = async (payload: TaskCreateInput) => {
     if (editingTask) {
       const updated = await updateTask(editingTask.id, payload);
       setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
@@ -252,6 +244,12 @@ export default function App() {
       setTasks((prev) => [...prev, created]);
       showToast('새 업무 내용이 추가되었습니다.');
     }
+  };
+
+  const handleSaveTasksBatch = async (items: TaskCreateInput[]) => {
+    const createdList = await createTasksBatch(items);
+    setTasks((prev) => [...prev, ...createdList]);
+    showToast(`참조 업무 ${createdList.length}건이 추가되었습니다.`);
   };
 
   const handleDeleteTask = async (taskId: string) => {
@@ -288,7 +286,7 @@ export default function App() {
     showToast('원본 PDF 직무분석 데이터로 복원되었습니다.');
   };
 
-  const openAddTaskModal = (defaultMemberId?: string) => {
+  const openAddTaskModal = (defaultMemberId?: string, mode: 'reference' | 'manual' = 'reference') => {
     if (!isAdmin) return;
     if (members.length === 0) {
       showToast('먼저 담당자를 추가해주세요.');
@@ -298,6 +296,7 @@ export default function App() {
     }
     setEditingTask(null);
     setTaskModalMemberId(defaultMemberId);
+    setTaskModalMode(mode);
     setTaskModalOpen(true);
   };
 
@@ -305,6 +304,7 @@ export default function App() {
     if (!isAdmin) return;
     setEditingTask(task);
     setTaskModalMemberId(task.memberId);
+    setTaskModalMode('manual');
     setTaskModalOpen(true);
   };
 
@@ -458,6 +458,7 @@ export default function App() {
                 .filter((t) => t.memberId === m.id)
                 .reduce((sum, t) => sum + t.annualHours, 0);
               const isSelected = activeTab === 'tasks' && selectedMemberId === m.id;
+              const grayed = Boolean(m.isGrayed);
               return (
                 <button
                   key={m.id}
@@ -469,12 +470,19 @@ export default function App() {
                   }}
                   className={`w-full flex items-center justify-between px-2.5 py-2 text-xs rounded-lg transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-blue-50 text-blue-800 font-semibold'
-                      : 'text-slate-700 hover:bg-slate-50'
+                      ? grayed
+                        ? 'bg-slate-200/80 text-slate-600 font-semibold'
+                        : 'bg-blue-50 text-blue-800 font-semibold'
+                      : grayed
+                        ? 'text-slate-400 bg-slate-100/60 hover:bg-slate-100'
+                        : 'text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="truncate">{m.name}</span>
-                  <span className="font-mono tabular-nums text-slate-500">
+                  <span className="truncate">
+                    {m.name}
+                    {grayed && <span className="ml-1 text-[10px] text-slate-400">· 이전</span>}
+                  </span>
+                  <span className={`font-mono tabular-nums ${grayed ? 'text-slate-400' : 'text-slate-500'}`}>
                     {memberHours.toLocaleString('ko-KR', { maximumFractionDigits: 0 })}h
                   </span>
                 </button>
@@ -623,7 +631,7 @@ export default function App() {
                     setSelectedMemberId(memberId);
                     setActiveTab('tasks');
                   }}
-                  onAddTaskForMember={(memberId) => openAddTaskModal(memberId)}
+                  onAddTaskForMember={(memberId, mode) => openAddTaskModal(memberId, mode)}
                   onAddMember={openAddMemberModal}
                 />
               )}
@@ -653,7 +661,7 @@ export default function App() {
                     setSelectedMemberId(memberId);
                     setActiveTab('tasks');
                   }}
-                  onAddTaskForMember={(memberId) => openAddTaskModal(memberId)}
+                  onAddTaskForMember={(memberId, mode) => openAddTaskModal(memberId, mode)}
                 />
               )}
 
@@ -682,10 +690,13 @@ export default function App() {
           <TaskFormModal
             isOpen={taskModalOpen}
             members={members}
+            tasks={tasks}
             initialMemberId={taskModalMemberId}
+            initialMode={taskModalMode}
             editingTask={editingTask}
             onClose={() => setTaskModalOpen(false)}
             onSubmit={handleSaveTask}
+            onSubmitBatch={handleSaveTasksBatch}
           />
 
           <MemberFormModal

@@ -1,38 +1,36 @@
-import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, RotateCcw, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Eye, EyeOff, KeyRound, Lock, RotateCcw, Search, X } from 'lucide-react';
 import { MAJOR_CATEGORIES, MINOR_CATEGORIES } from '../data/initialData.ts';
-import type { CycleType, TaskItem, TeamMember } from '../types/dashboard.ts';
+import type { CycleType, TaskCreateInput, TaskItem, TeamMember } from '../types/dashboard.ts';
 import { STANDARD_ANNUAL_HOURS, calculateAnnualHours } from '../types/dashboard.ts';
 
 interface TaskFormModalProps {
   isOpen: boolean;
   members: TeamMember[];
+  tasks: TaskItem[];
   initialMemberId?: string;
+  initialMode?: 'reference' | 'manual';
   editingTask: TaskItem | null;
   onClose: () => void;
-  onSubmit: (payload: {
-    memberId: string;
-    majorCategory: string;
-    minorCategory: string;
-    detailTask: string;
-    basis: string;
-    cycle: CycleType;
-    frequency: number;
-    hoursPerUnit: number;
-    annualHours: number;
-    note?: string;
-  }) => Promise<void>;
+  onSubmit: (payload: TaskCreateInput) => Promise<void>;
+  onSubmitBatch: (items: TaskCreateInput[]) => Promise<void>;
 }
 
 export function TaskFormModal({
   isOpen,
   members,
+  tasks,
   initialMemberId,
+  initialMode = 'reference',
   editingTask,
   onClose,
   onSubmit,
+  onSubmitBatch,
 }: TaskFormModalProps) {
+  const [entryMode, setEntryMode] = useState<'reference' | 'manual'>('reference');
   const [memberId, setMemberId] = useState('');
+
+  // Manual form states
   const [majorCategory, setMajorCategory] = useState('교육 및 사업 운영');
   const [minorCategory, setMinorCategory] = useState('교육운영');
   const [detailTask, setDetailTask] = useState('');
@@ -43,13 +41,43 @@ export function TaskFormModal({
   const [manualAnnual, setManualAnnual] = useState(false);
   const [customAnnualHours, setCustomAnnualHours] = useState('8.0');
   const [note, setNote] = useState('');
+  const [loadedFromRefName, setLoadedFromRefName] = useState<string | null>(null);
+
+  // Reference selection states
+  const [refSourceMemberId, setRefSourceMemberId] = useState<string>('all');
+  const [refSearch, setRefSearch] = useState('');
+  const [selectedRefIds, setSelectedRefIds] = useState<string[]>([]);
+
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const memberById = useMemo(() => {
+    const map = new Map<string, TeamMember>();
+    for (const m of members) {
+      map.set(m.id, m);
+    }
+    return map;
+  }, [members]);
+
+  const sourceMembersWithTasks = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const t of tasks) {
+      counts.set(t.memberId, (counts.get(t.memberId) ?? 0) + 1);
+    }
+    return members
+      .map((m) => ({ member: m, count: counts.get(m.id) ?? 0 }))
+      .filter((item) => item.count > 0);
+  }, [members, tasks]);
 
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
+    setLoadedFromRefName(null);
+    setSelectedRefIds([]);
+    setRefSearch('');
+
     if (editingTask) {
+      setEntryMode('manual');
       setMemberId(editingTask.memberId);
       setMajorCategory(editingTask.majorCategory);
       setMinorCategory(editingTask.minorCategory);
@@ -68,7 +96,10 @@ export function TaskFormModal({
       setCustomAnnualHours(String(editingTask.annualHours));
       setNote(editingTask.note ?? '');
     } else {
-      setMemberId(initialMemberId || members[0]?.id || '');
+      const targetId = initialMemberId || members[0]?.id || '';
+      setMemberId(targetId);
+      setEntryMode(initialMode);
+      setRefSourceMemberId('all');
       setMajorCategory('교육 및 사업 운영');
       setMinorCategory('교육운영');
       setDetailTask('');
@@ -80,7 +111,35 @@ export function TaskFormModal({
       setCustomAnnualHours('8.0');
       setNote('');
     }
-  }, [isOpen, editingTask, initialMemberId, members]);
+  }, [isOpen, editingTask, initialMemberId, initialMode, members]);
+
+  const filteredRefTasks = useMemo(() => {
+    const q = refSearch.trim().toLowerCase();
+    return tasks.filter((task) => {
+      if (refSourceMemberId !== 'all' && task.memberId !== refSourceMemberId) {
+        return false;
+      }
+      if (!q) return true;
+      const sourceName = memberById.get(task.memberId)?.name ?? '';
+      return (
+        sourceName.toLowerCase().includes(q) ||
+        task.majorCategory.toLowerCase().includes(q) ||
+        task.minorCategory.toLowerCase().includes(q) ||
+        task.detailTask.toLowerCase().includes(q) ||
+        task.basis.toLowerCase().includes(q)
+      );
+    });
+  }, [tasks, refSourceMemberId, refSearch, memberById]);
+
+  const selectedRefTasks = useMemo(() => {
+    const selectedSet = new Set(selectedRefIds);
+    return tasks.filter((t) => selectedSet.has(t.id));
+  }, [tasks, selectedRefIds]);
+
+  const selectedTotalHours = useMemo(
+    () => Math.round(selectedRefTasks.reduce((sum, t) => sum + t.annualHours, 0) * 10) / 10,
+    [selectedRefTasks],
+  );
 
   if (!isOpen) return null;
 
@@ -89,7 +148,44 @@ export function TaskFormModal({
   const computedAnnual = calculateAnnualHours(cycle, freqNum, hoursNum);
   const finalAnnual = manualAnnual ? Number(customAnnualHours) || 0 : computedAnnual;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const toggleSelectRefTask = (taskId: string) => {
+    setSelectedRefIds((prev) =>
+      prev.includes(taskId) ? prev.filter((id) => id !== taskId) : [...prev, taskId],
+    );
+  };
+
+  const handleSelectAllFiltered = () => {
+    const visibleIds = filteredRefTasks.map((t) => t.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedRefIds.includes(id));
+    if (allSelected) {
+      const visibleSet = new Set(visibleIds);
+      setSelectedRefIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      const merged = new Set([...selectedRefIds, ...visibleIds]);
+      setSelectedRefIds(Array.from(merged));
+    }
+  };
+
+  const handleLoadIntoManual = (task: TaskItem) => {
+    const sourceName = memberById.get(task.memberId)?.name ?? '기존 담당자';
+    setMajorCategory(task.majorCategory);
+    setMinorCategory(task.minorCategory);
+    setDetailTask(task.detailTask);
+    setBasis(task.basis);
+    setCycle(task.cycle);
+    setFrequency(String(task.frequency));
+    setHoursPerUnit(String(task.hoursPerUnit));
+    const computed = calculateAnnualHours(task.cycle, task.frequency, task.hoursPerUnit);
+    const differs = Math.abs(computed - task.annualHours) > 0.05;
+    setManualAnnual(differs);
+    setCustomAnnualHours(String(task.annualHours));
+    setNote(task.note ?? '');
+    setLoadedFromRefName(`${sourceName} · ${task.detailTask}`);
+    setError(null);
+    setEntryMode('manual');
+  };
+
+  const handleSubmitManual = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!memberId) {
@@ -126,12 +222,49 @@ export function TaskFormModal({
     }
   };
 
+  const handleSubmitReference = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!memberId) {
+      setError('추가할 대상 담당자를 선택해주세요.');
+      return;
+    }
+    if (selectedRefTasks.length === 0) {
+      setError('참조하여 추가할 기존 업무를 1건 이상 선택해주세요.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const items: TaskCreateInput[] = selectedRefTasks.map((t) => ({
+        memberId,
+        majorCategory: t.majorCategory,
+        minorCategory: t.minorCategory,
+        detailTask: t.detailTask,
+        basis: t.basis,
+        cycle: t.cycle,
+        frequency: t.frequency,
+        hoursPerUnit: t.hoursPerUnit,
+        annualHours: t.annualHours,
+        note: t.note ?? '',
+      }));
+      await onSubmitBatch(items);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '저장 중 오류가 발생했습니다.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const allFilteredSelected =
+    filteredRefTasks.length > 0 && filteredRefTasks.every((t) => selectedRefIds.includes(t.id));
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-xl bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden">
+      <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <h2 className="text-base font-bold text-slate-900">
-            {editingTask ? '업무 내용 수정' : '새 업무 내용 추가'}
+            {editingTask ? '업무 내용 수정' : '업무 내용 추가'}
           </h2>
           <button
             type="button"
@@ -143,11 +276,12 @@ export function TaskFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="p-6 space-y-4 max-h-[84vh] overflow-y-auto">
+          {/* Mode Switcher & Target Member */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                담당자 *
+                적용 담당자 *
               </label>
               <select
                 value={memberId}
@@ -156,198 +290,438 @@ export function TaskFormModal({
               >
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} ({m.role})
+                    {m.name}{m.isGrayed ? ' (이전·회색)' : ''}
                   </option>
                 ))}
               </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                발생주기 *
-              </label>
-              <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg h-10">
-                {(['년', '월', '주'] as const).map((c) => (
+            {!editingTask && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  입력 방식 선택
+                </label>
+                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg h-10">
                   <button
-                    key={c}
                     type="button"
-                    onClick={() => setCycle(c)}
-                    className={`text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                      cycle === c
+                    onClick={() => {
+                      setError(null);
+                      setEntryMode('reference');
+                    }}
+                    className={`text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      entryMode === 'reference'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {c} ({c === '주' ? '×52' : c === '월' ? '×12' : '×1'})
+                    기존 업무 참조 선택
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setEntryMode('manual');
+                    }}
+                    className={`text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      entryMode === 'manual'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    직접 입력
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                대분류 *
-              </label>
-              <input
-                type="text"
-                list="major-category-options"
-                value={majorCategory}
-                onChange={(e) => setMajorCategory(e.target.value)}
-                placeholder="예: 교육 및 사업 운영"
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-              <datalist id="major-category-options">
-                {MAJOR_CATEGORIES.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
-            </div>
+          {!editingTask && entryMode === 'reference' ? (
+            <form onSubmit={handleSubmitReference} className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+                <div className="sm:col-span-2">
+                  <select
+                    value={refSourceMemberId}
+                    onChange={(e) => setRefSourceMemberId(e.target.value)}
+                    aria-label="참조할 기존 담당자"
+                    className="w-full h-10 px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  >
+                    <option value="all">전체 기존 업무 ({tasks.length}건)</option>
+                    {sourceMembersWithTasks.map(({ member, count }) => (
+                      <option key={member.id} value={member.id}>
+                        {member.name}{member.isGrayed ? ' (이전·회색)' : ''} · {count}건
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                소분류 *
-              </label>
-              <input
-                type="text"
-                list="minor-category-options"
-                value={minorCategory}
-                onChange={(e) => setMinorCategory(e.target.value)}
-                placeholder="예: 교육운영"
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-              <datalist id="minor-category-options">
-                {MINOR_CATEGORIES.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
-            </div>
-          </div>
+                <div className="sm:col-span-3 relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={refSearch}
+                    onChange={(e) => setRefSearch(e.target.value)}
+                    placeholder="세부업무, 산출근거, 분류 검색"
+                    className="w-full h-10 pl-9 pr-8 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
+                  />
+                  {refSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setRefSearch('')}
+                      aria-label="검색 지우기"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              세부업무 *
-            </label>
-            <input
-              type="text"
-              value={detailTask}
-              onChange={(e) => setDetailTask(e.target.value)}
-              placeholder="예: APP 교육과정, 매뉴얼 제.개정, 훈련생 관리"
-              className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-          </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 px-1">
+                <div className="flex items-center gap-2 font-mono tabular-nums">
+                  <span>검색 결과 {filteredRefTasks.length}건</span>
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  <span className="font-semibold text-blue-700">
+                    선택됨 {selectedRefTasks.length}건 ({selectedTotalHours.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}h)
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSelectAllFiltered}
+                    className="font-semibold text-slate-700 hover:text-slate-900 underline cursor-pointer"
+                  >
+                    {allFilteredSelected ? '현재 목록 선택 해제' : '현재 목록 전체 선택'}
+                  </button>
+                  {selectedRefIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRefIds([])}
+                      className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      초기화
+                    </button>
+                  )}
+                </div>
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              산출근거 *
-            </label>
-            <textarea
-              rows={2}
-              value={basis}
-              onChange={(e) => setBasis(e.target.value)}
-              placeholder="예: 학술 강의, FTD 실습 강의, 교육과정평가 회의"
-              className="w-full p-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 resize-none"
-            />
-          </div>
+              <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-[300px] overflow-y-auto">
+                {filteredRefTasks.length === 0 ? (
+                  <div className="py-10 px-4 text-center text-sm text-slate-500">
+                    조건에 해당하는 참조 업무가 없습니다.{' '}
+                    <button
+                      type="button"
+                      onClick={() => setEntryMode('manual')}
+                      className="font-semibold text-blue-700 hover:underline cursor-pointer"
+                    >
+                      직접 입력하기
+                    </button>
+                  </div>
+                ) : (
+                  filteredRefTasks.map((task) => {
+                    const sourceMember = memberById.get(task.memberId);
+                    const isChecked = selectedRefIds.includes(task.id);
+                    return (
+                      <div
+                        key={task.id}
+                        className={`p-3 flex items-start gap-3 transition-colors ${
+                          isChecked ? 'bg-blue-50/60' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectRefTask(task.id)}
+                          aria-label={`${task.detailTask} 선택`}
+                          className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                            isChecked
+                              ? 'bg-blue-600 border-blue-600 text-white'
+                              : 'bg-white border-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          {isChecked && <Check className="w-3 h-3" />}
+                        </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                발생횟수 ({cycle}당) *
-              </label>
-              <input
-                type="number"
-                step="1"
-                min="0.1"
-                value={frequency}
-                onChange={(e) => setFrequency(e.target.value)}
-                className="w-full h-10 px-3 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
+                        <div
+                          onClick={() => toggleSelectRefTask(task.id)}
+                          className="flex-1 min-w-0 cursor-pointer"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-500 min-w-0">
+                              <span className={sourceMember?.isGrayed ? 'text-slate-400' : 'font-semibold text-slate-700'}>
+                                {sourceMember?.name ?? '미지정'}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate">{task.majorCategory}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate">{task.minorCategory}</span>
+                            </div>
+                            <span className="text-xs font-mono font-bold text-slate-900 tabular-nums shrink-0">
+                              {task.annualHours.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}h
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-sm font-semibold text-slate-900">
+                            {task.detailTask}
+                          </p>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            {task.basis}{' '}
+                            <span className="font-mono text-slate-400 tabular-nums">
+                              ({task.cycle} {task.frequency}회 × {task.hoursPerUnit.toFixed(1)}h)
+                            </span>
+                          </p>
+                        </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                1회당 소요시간 (h) *
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min="0.1"
-                value={hoursPerUnit}
-                onChange={(e) => setHoursPerUnit(e.target.value)}
-                className="w-full h-10 px-3 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
+                        <button
+                          type="button"
+                          onClick={() => handleLoadIntoManual(task)}
+                          title="이 업무를 직접 입력 양식으로 불러와 수정 후 추가"
+                          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 hover:text-slate-900 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>수정 후 추가</span>
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-700">연간 소요시간 (h)</label>
+              {error && (
+                <p className="text-sm font-medium text-red-600" role="alert">
+                  {error}
+                </p>
+              )}
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setManualAnnual((prev) => !prev);
-                    if (!manualAnnual) setCustomAnnualHours(String(computedAnnual));
-                  }}
-                  className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                  onClick={() => setEntryMode('manual')}
+                  className="text-xs font-medium text-slate-600 hover:text-slate-900 underline cursor-pointer"
                 >
-                  {manualAnnual ? '자동계산' : '직접입력'}
+                  새 업무 직접 입력으로 전환
                 </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting || selectedRefTasks.length === 0}
+                    className="px-4 py-2 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {submitting
+                      ? '추가 중...'
+                      : `선택한 ${selectedRefTasks.length}건 업무 추가`}
+                  </button>
+                </div>
               </div>
-              {manualAnnual ? (
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.1"
-                  value={customAnnualHours}
-                  onChange={(e) => setCustomAnnualHours(e.target.value)}
-                  className="w-full h-10 px-3 text-sm font-mono font-bold tabular-nums bg-white border border-blue-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              ) : (
-                <div className="w-full h-10 px-3 flex items-center justify-between text-sm font-mono font-bold tabular-nums bg-slate-50 border border-slate-200 rounded-lg text-slate-900">
-                  <span>{computedAnnual.toLocaleString('ko-KR', { minimumFractionDigits: 1 })}</span>
-                  <span className="text-xs font-sans font-normal text-slate-500">시간</span>
+            </form>
+          ) : (
+            <form onSubmit={handleSubmitManual} className="space-y-4">
+              {loadedFromRefName && (
+                <div className="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800 flex items-center justify-between gap-2">
+                  <span>참조 불러오기: <strong>{loadedFromRefName}</strong> (수정 후 저장 가능)</span>
+                  <button
+                    type="button"
+                    onClick={() => setEntryMode('reference')}
+                    className="font-semibold underline shrink-0 cursor-pointer"
+                  >
+                    목록으로
+                  </button>
                 </div>
               )}
-            </div>
-          </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              비고 (선택)
-            </label>
-            <input
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="추가 참고사항이 있으면 입력하세요"
-              className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    발생주기 *
+                  </label>
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg h-10">
+                    {(['년', '월', '주'] as const).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setCycle(c)}
+                        className={`text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                          cycle === c
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {c} ({c === '주' ? '×52' : c === '월' ? '×12' : '×1'})
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-          {error && (
-            <p className="text-sm font-medium text-red-600" role="alert">
-              {error}
-            </p>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    비고 (선택)
+                  </label>
+                  <input
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="추가 참고사항"
+                    className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    대분류 *
+                  </label>
+                  <input
+                    type="text"
+                    list="major-category-options"
+                    value={majorCategory}
+                    onChange={(e) => setMajorCategory(e.target.value)}
+                    placeholder="예: 교육 및 사업 운영"
+                    className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                  <datalist id="major-category-options">
+                    {MAJOR_CATEGORIES.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    소분류 *
+                  </label>
+                  <input
+                    type="text"
+                    list="minor-category-options"
+                    value={minorCategory}
+                    onChange={(e) => setMinorCategory(e.target.value)}
+                    placeholder="예: 교육운영"
+                    className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                  <datalist id="minor-category-options">
+                    {MINOR_CATEGORIES.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  세부업무 *
+                </label>
+                <input
+                  type="text"
+                  value={detailTask}
+                  onChange={(e) => setDetailTask(e.target.value)}
+                  placeholder="예: APP 교육과정, 매뉴얼 제.개정, 훈련생 관리"
+                  className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  산출근거 *
+                </label>
+                <textarea
+                  rows={2}
+                  value={basis}
+                  onChange={(e) => setBasis(e.target.value)}
+                  placeholder="예: 학술 강의, FTD 실습 강의, 교육과정평가 회의"
+                  className="w-full p-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 resize-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    발생횟수 ({cycle}당) *
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="0.1"
+                    value={frequency}
+                    onChange={(e) => setFrequency(e.target.value)}
+                    className="w-full h-10 px-3 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    1회당 소요시간 (h) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.1"
+                    value={hoursPerUnit}
+                    onChange={(e) => setHoursPerUnit(e.target.value)}
+                    className="w-full h-10 px-3 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-semibold text-slate-700">연간 소요시간 (h)</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualAnnual((prev) => !prev);
+                        if (!manualAnnual) setCustomAnnualHours(String(computedAnnual));
+                      }}
+                      className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                    >
+                      {manualAnnual ? '자동계산' : '직접입력'}
+                    </button>
+                  </div>
+                  {manualAnnual ? (
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0.1"
+                      value={customAnnualHours}
+                      onChange={(e) => setCustomAnnualHours(e.target.value)}
+                      className="w-full h-10 px-3 text-sm font-mono font-bold tabular-nums bg-white border border-blue-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  ) : (
+                    <div className="w-full h-10 px-3 flex items-center justify-between text-sm font-mono font-bold tabular-nums bg-slate-50 border border-slate-200 rounded-lg text-slate-900">
+                      <span>{computedAnnual.toLocaleString('ko-KR', { minimumFractionDigits: 1 })}</span>
+                      <span className="text-xs font-sans font-normal text-slate-500">시간</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {error && (
+                <p className="text-sm font-medium text-red-600" role="alert">
+                  {error}
+                </p>
+              )}
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-4 py-2 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                >
+                  {submitting ? '저장 중...' : editingTask ? '수정 저장' : '업무 추가'}
+                </button>
+              </div>
+            </form>
           )}
-
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
-            >
-              취소
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="px-4 py-2 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
-            >
-              {submitting ? '저장 중...' : editingTask ? '수정 저장' : '업무 추가'}
-            </button>
-          </div>
-        </form>
+        </div>
       </div>
     </div>
   );
@@ -362,6 +736,7 @@ interface MemberFormModalProps {
     department: string;
     role: string;
     targetHours: number;
+    isGrayed: boolean;
     note?: string;
   }) => Promise<void>;
 }
@@ -376,6 +751,7 @@ export function MemberFormModal({
   const [department, setDepartment] = useState('본원_교육품질관리팀');
   const [role, setRole] = useState('');
   const [targetHours, setTargetHours] = useState(String(STANDARD_ANNUAL_HOURS));
+  const [isGrayed, setIsGrayed] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -388,12 +764,14 @@ export function MemberFormModal({
       setDepartment(editingMember.department);
       setRole(editingMember.role);
       setTargetHours(String(editingMember.targetHours));
+      setIsGrayed(Boolean(editingMember.isGrayed));
       setNote(editingMember.note ?? '');
     } else {
       setName('');
       setDepartment('본원_교육품질관리팀');
       setRole('');
       setTargetHours(String(STANDARD_ANNUAL_HOURS));
+      setIsGrayed(false);
       setNote('');
     }
   }, [isOpen, editingMember]);
@@ -414,6 +792,7 @@ export function MemberFormModal({
         department: department.trim() || '본원_교육품질관리팀',
         role: role.trim() || '담당 업무',
         targetHours: Number(targetHours) > 0 ? Number(targetHours) : STANDARD_ANNUAL_HOURS,
+        isGrayed,
         note: note.trim(),
       });
       onClose();
@@ -484,7 +863,7 @@ export function MemberFormModal({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                연간 기준시간 (2027년 1.0 MM = 1,832h)
+                연간 기준시간 (1.0 MM = 1,832h)
               </label>
               <input
                 type="number"
@@ -509,6 +888,18 @@ export function MemberFormModal({
               className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
+
+          <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={isGrayed}
+              onChange={(e) => setIsGrayed(e.target.checked)}
+              className="w-4 h-4 rounded border-slate-300 text-slate-700 focus:ring-slate-600"
+            />
+            <span className="text-xs font-medium text-slate-700">
+              회색 처리 (이전 담당자 · 참조용으로 구분 표시)
+            </span>
+          </label>
 
           {error && (
             <p className="text-sm font-medium text-red-600" role="alert">
@@ -908,4 +1299,3 @@ export function AdminAuthModal({
     </div>
   );
 }
-
