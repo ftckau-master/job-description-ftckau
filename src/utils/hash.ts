@@ -89,4 +89,4 @@ export function sha256Hex(input: string): string {
 }
 
 export const ADMIN_PASSWORD_SHA256 =
-  '4ce4618b7becfce77250105439e65a2e44a83dc9defbd645ceb10493f7338718';
+  '30ab3d24424114da72ff97ce2b71214ed118d2c0efb073e925c66b4cb66c3a3b';
