@@ -1,0 +1,6 @@
+{
+  "name": "비행교육원 업무관리 대시보드",
+  "description": "비행교육원 본원 교육품질관리팀 직무분석서 기반 담당자·업무 관리 및 공수 분석 대시보드",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
