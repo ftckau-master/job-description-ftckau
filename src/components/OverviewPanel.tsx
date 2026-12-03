@@ -14,6 +14,7 @@ import {
 } from '../types/dashboard.ts';
 
 interface OverviewPanelProps {
+  isAdmin: boolean;
   members: TeamMember[];
   tasks: TaskItem[];
   onSelectMember: (memberId: string) => void;
@@ -56,6 +57,7 @@ function getWorkloadStatus(hours: number, targetHours: number): {
 }
 
 export function OverviewPanel({
+  isAdmin,
   members,
   tasks,
   onSelectMember,
@@ -247,14 +249,16 @@ export function OverviewPanel({
           {memberSummaries.length === 0 ? (
             <div className="py-12 text-center">
               <p className="text-sm text-slate-500">등록된 담당자가 없습니다.</p>
-              <button
-                type="button"
-                onClick={onAddMember}
-                className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>첫 담당자 추가</span>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={onAddMember}
+                  className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>첫 담당자 추가</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="mt-5 space-y-4 flex-1">
@@ -366,19 +370,21 @@ export function OverviewPanel({
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
-            <h2 className="text-base font-bold text-slate-900">담당자별 빠른 관리</h2>
+            <h2 className="text-base font-bold text-slate-900">담당자별 업무 현황</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              각 담당자의 업무 내역을 바로 확인하거나 새로운 세부업무를 추가할 수 있습니다 (기준 {STANDARD_ANNUAL_HOURS.toLocaleString('ko-KR')}h)
+              각 담당자의 업무 내역을 바로 확인할 수 있습니다 (기준 {STANDARD_ANNUAL_HOURS.toLocaleString('ko-KR')}h)
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onAddMember}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>담당자 추가</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onAddMember}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>담당자 추가</span>
+            </button>
+          )}
         </div>
 
         <div className="mt-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -416,14 +422,16 @@ export function OverviewPanel({
                   <span>업무 내역 보기</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onAddTaskForMember(member.id)}
-                  className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>업무 추가</span>
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => onAddTaskForMember(member.id)}
+                    className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>업무 추가</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}

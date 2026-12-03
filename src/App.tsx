@@ -7,6 +7,7 @@ import {
   Lock,
   Menu,
   Plus,
+  ShieldOff,
   UserPlus,
   Users,
   X,
@@ -16,10 +17,12 @@ import {
   createTask,
   deleteMember,
   deleteTask,
+  fetchAdminStatus,
   fetchAuthStatus,
   fetchCurrentPin,
   fetchDashboard,
   getStoredToken,
+  logoutAdmin,
   logoutSession,
   resetDashboardData,
   resetPinToDefault,
@@ -27,12 +30,18 @@ import {
   updateMember,
   updatePinSettings,
   updateTask,
+  verifyAdminPassword,
   verifyPin,
 } from './api/client.ts';
 import type { AuthStatusResponse } from './api/client.ts';
 import { DocumentViewer } from './components/DocumentViewer.tsx';
 import { MemberManager } from './components/MemberManager.tsx';
-import { MemberFormModal, PinSettingsModal, TaskFormModal } from './components/Modals.tsx';
+import {
+  AdminAuthModal,
+  MemberFormModal,
+  PinSettingsModal,
+  TaskFormModal,
+} from './components/Modals.tsx';
 import { OverviewPanel } from './components/OverviewPanel.tsx';
 import { PinLockScreen } from './components/PinLockScreen.tsx';
 import { TaskTable } from './components/TaskTable.tsx';
@@ -43,6 +52,7 @@ type ActiveTab = 'overview' | 'tasks' | 'members' | 'document';
 export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState(false);
@@ -64,6 +74,8 @@ export default function App() {
   const [memberModalOpen, setMemberModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
 
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [currentPinValue, setCurrentPinValue] = useState('0000');
   const [isDefaultPin, setIsDefaultPin] = useState(true);
@@ -84,21 +96,30 @@ export default function App() {
   const loadDashboardData = useCallback(async () => {
     setLoadingData(true);
     try {
-      const [dashboard, pinInfo] = await Promise.all([
+      const [dashboard, adminActive] = await Promise.all([
         fetchDashboard(),
-        fetchCurrentPin(),
+        fetchAdminStatus(),
       ]);
       setOrganization(dashboard.organization);
       setMembers(dashboard.members);
       setTasks(dashboard.tasks);
-      setCurrentPinValue(pinInfo.pin);
-      setIsDefaultPin(pinInfo.isDefaultPin);
-      setPinHintVisible(pinInfo.pinHintVisible);
+      setIsDefaultPin(dashboard.isDefaultPin);
+      setPinHintVisible(dashboard.pinHintVisible);
+      setIsAdmin(adminActive);
+      if (adminActive) {
+        const pinInfo = await fetchCurrentPin().catch(() => null);
+        if (pinInfo) {
+          setCurrentPinValue(pinInfo.pin);
+          setIsDefaultPin(pinInfo.isDefaultPin);
+          setPinHintVisible(pinInfo.pinHintVisible);
+        }
+      }
       setIsUnlocked(true);
     } catch (err) {
       const status = (err as Error & { status?: number })?.status;
       if (status === 401) {
         setStoredToken(null);
+        setIsAdmin(false);
         setIsUnlocked(false);
       }
     } finally {
@@ -149,14 +170,37 @@ export default function App() {
     }
   };
 
+  const handleAdminVerify = async (password: string) => {
+    await verifyAdminPassword(password);
+    setIsAdmin(true);
+    const pinInfo = await fetchCurrentPin().catch(() => null);
+    if (pinInfo) {
+      setCurrentPinValue(pinInfo.pin);
+      setIsDefaultPin(pinInfo.isDefaultPin);
+      setPinHintVisible(pinInfo.pinHintVisible);
+    }
+    showToast('관리자 모드가 활성화되었습니다.');
+  };
+
+  const handleExitAdmin = async () => {
+    await logoutAdmin();
+    setIsAdmin(false);
+    setTaskModalOpen(false);
+    setMemberModalOpen(false);
+    setPinModalOpen(false);
+    showToast('일반 열람 모드로 전환되었습니다.');
+  };
+
   const handleLockNow = async () => {
     setPinModalOpen(false);
+    setAdminModalOpen(false);
+    setIsAdmin(false);
     await logoutSession();
     setIsUnlocked(false);
     await refreshAuthStatus();
   };
 
-  // Member Handlers
+  // Member Handlers (Admin only)
   const handleSaveMember = async (payload: {
     name: string;
     department: string;
@@ -186,7 +230,7 @@ export default function App() {
     showToast(`${target?.name ?? '담당자'} 및 연결된 업무가 삭제되었습니다.`);
   };
 
-  // Task Handlers
+  // Task Handlers (Admin only)
   const handleSaveTask = async (payload: {
     memberId: string;
     majorCategory: string;
@@ -245,6 +289,7 @@ export default function App() {
   };
 
   const openAddTaskModal = (defaultMemberId?: string) => {
+    if (!isAdmin) return;
     if (members.length === 0) {
       showToast('먼저 담당자를 추가해주세요.');
       setEditingMember(null);
@@ -257,19 +302,33 @@ export default function App() {
   };
 
   const openEditTaskModal = (task: TaskItem) => {
+    if (!isAdmin) return;
     setEditingTask(task);
     setTaskModalMemberId(task.memberId);
     setTaskModalOpen(true);
   };
 
   const openAddMemberModal = () => {
+    if (!isAdmin) return;
     setEditingMember(null);
     setMemberModalOpen(true);
   };
 
   const openEditMemberModal = (member: TeamMember) => {
+    if (!isAdmin) return;
     setEditingMember(member);
     setMemberModalOpen(true);
+  };
+
+  const openPinSettingsModal = async () => {
+    if (!isAdmin) return;
+    const pinInfo = await fetchCurrentPin().catch(() => null);
+    if (pinInfo) {
+      setCurrentPinValue(pinInfo.pin);
+      setIsDefaultPin(pinInfo.isDefaultPin);
+      setPinHintVisible(pinInfo.pinHintVisible);
+    }
+    setPinModalOpen(true);
   };
 
   if (!authChecked) {
@@ -293,15 +352,15 @@ export default function App() {
 
   const navItems: Array<{ id: ActiveTab; label: string; icon: React.ReactNode }> = [
     { id: 'overview', label: '전체 현황', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'tasks', label: '업무 내역 관리', icon: <ListChecks className="w-4 h-4" /> },
-    { id: 'members', label: '담당자 관리', icon: <Users className="w-4 h-4" /> },
+    { id: 'tasks', label: isAdmin ? '업무 내역 관리' : '업무 내역 조회', icon: <ListChecks className="w-4 h-4" /> },
+    { id: 'members', label: isAdmin ? '담당자 관리' : '담당자 현황', icon: <Users className="w-4 h-4" /> },
     { id: 'document', label: '원본 직무분석서', icon: <FileText className="w-4 h-4" /> },
   ];
 
   const activeTabTitle: Record<ActiveTab, string> = {
     overview: '전체 직무분석 현황',
-    tasks: '세부업무 내역 관리',
-    members: '담당자 인원 관리',
+    tasks: isAdmin ? '세부업무 내역 관리' : '세부업무 내역 조회',
+    members: isAdmin ? '담당자 인원 관리' : '담당자 인원 현황',
     document: '원본 직무분석서 및 내보내기',
   };
 
@@ -366,14 +425,16 @@ export default function App() {
         <div className="px-3 py-3 border-t border-slate-100 flex-1 overflow-y-auto">
           <div className="px-2 pb-2 flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">담당자별 바로가기</span>
-            <button
-              type="button"
-              onClick={openAddMemberModal}
-              aria-label="담당자 추가"
-              className="p-1 text-slate-400 hover:text-slate-900 rounded cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={openAddMemberModal}
+                aria-label="담당자 추가"
+                className="p-1 text-slate-400 hover:text-slate-900 rounded cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <div className="space-y-0.5">
             <button
@@ -424,34 +485,47 @@ export default function App() {
 
         {/* Sidebar Password & Lock Footer */}
         <div className="p-3 border-t border-slate-100 space-y-2 bg-slate-50/70">
-          <div className="px-2.5 py-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between text-xs">
-            <span className="text-slate-500">설정 비밀번호</span>
-            <button
-              type="button"
-              onClick={() => setPinModalOpen(true)}
-              className="font-mono font-bold text-slate-900 hover:text-blue-700 tabular-nums cursor-pointer"
-            >
-              {currentPinValue}
-            </button>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPinModalOpen(true)}
-              className="inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>번호 변경</span>
-            </button>
+          {isAdmin ? (
+            <>
+              <div className="px-2.5 py-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between text-xs">
+                <span className="text-slate-500">입장 비밀번호</span>
+                <button
+                  type="button"
+                  onClick={openPinSettingsModal}
+                  className="font-mono font-bold text-slate-900 hover:text-blue-700 tabular-nums cursor-pointer"
+                >
+                  {currentPinValue}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={openPinSettingsModal}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>번호 변경</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLockNow}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>화면 잠금</span>
+                </button>
+              </div>
+            </>
+          ) : (
             <button
               type="button"
               onClick={handleLockNow}
-              className="inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>화면 잠금</span>
             </button>
-          </div>
+          )}
         </div>
       </aside>
 
@@ -482,24 +556,45 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={openAddMemberModal}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>담당자 추가</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                openAddTaskModal(selectedMemberId !== 'all' ? selectedMemberId : undefined)
-              }
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>업무 추가</span>
-            </button>
+            {isAdmin ? (
+              <>
+                <button
+                  type="button"
+                  onClick={openAddMemberModal}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>담당자 추가</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openAddTaskModal(selectedMemberId !== 'all' ? selectedMemberId : undefined)
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>업무 추가</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExitAdmin}
+                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ShieldOff className="w-3.5 h-3.5" />
+                  <span>관리자 종료</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAdminModalOpen(true)}
+                aria-label="관리자 모드"
+                className="px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:text-slate-500 hover:bg-slate-100/70 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                관리자
+              </button>
+            )}
           </div>
         </header>
 
@@ -521,6 +616,7 @@ export default function App() {
             <>
               {activeTab === 'overview' && (
                 <OverviewPanel
+                  isAdmin={isAdmin}
                   members={members}
                   tasks={tasks}
                   onSelectMember={(memberId) => {
@@ -534,6 +630,7 @@ export default function App() {
 
               {activeTab === 'tasks' && (
                 <TaskTable
+                  isAdmin={isAdmin}
                   members={members}
                   tasks={tasks}
                   selectedMemberId={selectedMemberId}
@@ -546,6 +643,7 @@ export default function App() {
 
               {activeTab === 'members' && (
                 <MemberManager
+                  isAdmin={isAdmin}
                   members={members}
                   tasks={tasks}
                   onAddMember={openAddMemberModal}
@@ -561,6 +659,7 @@ export default function App() {
 
               {activeTab === 'document' && (
                 <DocumentViewer
+                  isAdmin={isAdmin}
                   members={members}
                   tasks={tasks}
                   onResetToBaseline={handleResetBaseline}
@@ -572,32 +671,42 @@ export default function App() {
       </div>
 
       {/* Modals */}
-      <TaskFormModal
-        isOpen={taskModalOpen}
-        members={members}
-        initialMemberId={taskModalMemberId}
-        editingTask={editingTask}
-        onClose={() => setTaskModalOpen(false)}
-        onSubmit={handleSaveTask}
+      <AdminAuthModal
+        isOpen={adminModalOpen}
+        onClose={() => setAdminModalOpen(false)}
+        onVerify={handleAdminVerify}
       />
 
-      <MemberFormModal
-        isOpen={memberModalOpen}
-        editingMember={editingMember}
-        onClose={() => setMemberModalOpen(false)}
-        onSubmit={handleSaveMember}
-      />
+      {isAdmin && (
+        <>
+          <TaskFormModal
+            isOpen={taskModalOpen}
+            members={members}
+            initialMemberId={taskModalMemberId}
+            editingTask={editingTask}
+            onClose={() => setTaskModalOpen(false)}
+            onSubmit={handleSaveTask}
+          />
 
-      <PinSettingsModal
-        isOpen={pinModalOpen}
-        currentPinValue={currentPinValue}
-        isDefaultPin={isDefaultPin}
-        pinHintVisible={pinHintVisible}
-        onClose={() => setPinModalOpen(false)}
-        onUpdatePin={handleUpdatePin}
-        onResetPin={handleResetPin}
-        onLockNow={handleLockNow}
-      />
+          <MemberFormModal
+            isOpen={memberModalOpen}
+            editingMember={editingMember}
+            onClose={() => setMemberModalOpen(false)}
+            onSubmit={handleSaveMember}
+          />
+
+          <PinSettingsModal
+            isOpen={pinModalOpen}
+            currentPinValue={currentPinValue}
+            isDefaultPin={isDefaultPin}
+            pinHintVisible={pinHintVisible}
+            onClose={() => setPinModalOpen(false)}
+            onUpdatePin={handleUpdatePin}
+            onResetPin={handleResetPin}
+            onLockNow={handleLockNow}
+          />
+        </>
+      )}
 
       {/* Toast Notification */}
       {toast && (

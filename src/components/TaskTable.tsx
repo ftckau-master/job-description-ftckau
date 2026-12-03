@@ -4,6 +4,7 @@ import type { CycleType, TaskItem, TeamMember } from '../types/dashboard.ts';
 import { STANDARD_ANNUAL_HOURS, calculateManMonth } from '../types/dashboard.ts';
 
 interface TaskTableProps {
+  isAdmin: boolean;
   members: TeamMember[];
   tasks: TaskItem[];
   selectedMemberId: string;
@@ -14,6 +15,7 @@ interface TaskTableProps {
 }
 
 export function TaskTable({
+  isAdmin,
   members,
   tasks,
   selectedMemberId,
@@ -156,14 +158,16 @@ export function TaskTable({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onAddTask(selectedMemberId !== 'all' ? selectedMemberId : undefined)}
-            className="inline-flex items-center gap-1.5 h-10 px-4 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>업무 추가</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onAddTask(selectedMemberId !== 'all' ? selectedMemberId : undefined)}
+              className="inline-flex items-center gap-1.5 h-10 px-4 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>업무 추가</span>
+            </button>
+          )}
         </div>
 
         {/* Summary Strip inside Toolbar */}
@@ -221,14 +225,16 @@ export function TaskTable({
                   필터 초기화
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => onAddTask(selectedMemberId !== 'all' ? selectedMemberId : undefined)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{selectedMember ? `${selectedMember.name} 업무 추가` : '새 업무 추가'}</span>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => onAddTask(selectedMemberId !== 'all' ? selectedMemberId : undefined)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{selectedMember ? `${selectedMember.name} 업무 추가` : '새 업무 추가'}</span>
+                </button>
+              )}
             </div>
           </div>
         ) : (
@@ -244,7 +250,7 @@ export function TaskTable({
                   <th className="py-3 px-3 text-right whitespace-nowrap">횟수</th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">1회(h)</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">연간(h)</th>
-                  <th className="py-3 px-4 text-right whitespace-nowrap">관리</th>
+                  {isAdmin && <th className="py-3 px-4 text-right whitespace-nowrap">관리</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
@@ -285,47 +291,49 @@ export function TaskTable({
                           maximumFractionDigits: 1,
                         })}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        {isConfirming ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isDeleting}
-                              onClick={() => handleConfirmDelete(task.id)}
-                              className="px-2.5 py-1 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md transition-colors cursor-pointer"
-                            >
-                              {isDeleting ? '삭제중' : '확인'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isDeleting}
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-1 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
-                            >
-                              취소
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => onEditTask(task)}
-                              aria-label={`${task.detailTask} 수정`}
-                              className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(task.id)}
-                              aria-label={`${task.detailTask} 삭제`}
-                              className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        )}
-                      </td>
+                      {isAdmin && (
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {isConfirming ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => handleConfirmDelete(task.id)}
+                                className="px-2.5 py-1 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md transition-colors cursor-pointer"
+                              >
+                                {isDeleting ? '삭제중' : '확인'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2 py-1 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+                              >
+                                취소
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onEditTask(task)}
+                                aria-label={`${task.detailTask} 수정`}
+                                className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(task.id)}
+                                aria-label={`${task.detailTask} 삭제`}
+                                className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -341,9 +349,11 @@ export function TaskTable({
                       maximumFractionDigits: 1,
                     })}
                   </td>
-                  <td className="py-3 px-4 text-right text-xs font-mono tabular-nums text-slate-500">
-                    {filteredManMonth.toFixed(1)} MM
-                  </td>
+                  {isAdmin && (
+                    <td className="py-3 px-4 text-right text-xs font-mono tabular-nums text-slate-500">
+                      {filteredManMonth.toFixed(1)} MM
+                    </td>
+                  )}
                 </tr>
               </tfoot>
             </table>

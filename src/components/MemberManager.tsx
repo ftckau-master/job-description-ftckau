@@ -4,6 +4,7 @@ import type { TaskItem, TeamMember } from '../types/dashboard.ts';
 import { calculateManMonth } from '../types/dashboard.ts';
 
 interface MemberManagerProps {
+  isAdmin: boolean;
   members: TeamMember[];
   tasks: TaskItem[];
   onAddMember: () => void;
@@ -14,6 +15,7 @@ interface MemberManagerProps {
 }
 
 export function MemberManager({
+  isAdmin,
   members,
   tasks,
   onAddMember,
@@ -39,35 +41,41 @@ export function MemberManager({
     <div className="space-y-5">
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-bold text-slate-900">담당자 인원 관리</h2>
+          <h2 className="text-base font-bold text-slate-900">담당자 인원 현황</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            이름, 담당 역할, 기준 연간시간을 추가·수정·삭제할 수 있습니다. 담당자 삭제 시 연결된 업무도 함께 정리됩니다.
+            {isAdmin
+              ? '이름, 담당 역할, 기준 연간시간을 추가·수정·삭제할 수 있습니다. 담당자 삭제 시 연결된 업무도 함께 정리됩니다.'
+              : '팀 내 등록된 담당자별 연간 소요시간 및 Man-Month 현황을 확인할 수 있습니다.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onAddMember}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>새 담당자 추가</span>
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={onAddMember}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>새 담당자 추가</span>
+          </button>
+        )}
       </div>
 
       {members.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl py-16 px-6 text-center">
           <p className="text-base font-semibold text-slate-900">등록된 담당자가 없습니다.</p>
           <p className="mt-1 text-sm text-slate-500">
-            새 담당자를 추가한 뒤 세부업무를 배정하세요.
+            {isAdmin ? '새 담당자를 추가한 뒤 세부업무를 배정하세요.' : '등록된 인원 정보가 없습니다.'}
           </p>
-          <button
-            type="button"
-            onClick={onAddMember}
-            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>첫 담당자 추가</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onAddMember}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>첫 담당자 추가</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -160,30 +168,34 @@ export function MemberManager({
                               <span>업무 보기</span>
                               <ArrowRight className="w-3 h-3" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => onAddTaskForMember(member.id)}
-                              aria-label={`${member.name} 업무 추가`}
-                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
-                            >
-                              <Plus className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onEditMember(member)}
-                              aria-label={`${member.name} 정보 수정`}
-                              className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(member.id)}
-                              aria-label={`${member.name} 삭제`}
-                              className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {isAdmin && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onAddTaskForMember(member.id)}
+                                  aria-label={`${member.name} 업무 추가`}
+                                  className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                                >
+                                  <Plus className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onEditMember(member)}
+                                  aria-label={`${member.name} 정보 수정`}
+                                  className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(member.id)}
+                                  aria-label={`${member.name} 삭제`}
+                                  className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         )}
                       </td>

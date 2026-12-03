@@ -18,10 +18,13 @@ import {
   STANDARD_VERSION,
   calculateAnnualHours,
 } from '../types/dashboard.ts';
+import { ADMIN_PASSWORD_SHA256, sha256Hex } from '../utils/hash.ts';
 
 const TOKEN_STORAGE_KEY = 'fta_dashboard_session_token';
+const ADMIN_TOKEN_STORAGE_KEY = 'fta_dashboard_admin_token';
 const LOCAL_DB_STORAGE_KEY = 'fta_dashboard_local_db_v1';
 const LOCAL_TOKEN_VALUE = 'local-fallback-session';
+const LOCAL_ADMIN_TOKEN_VALUE = 'local-fallback-admin';
 
 interface LocalDbState {
   standardVersion?: number;
@@ -49,6 +52,26 @@ export function setStoredToken(token: string | null): void {
       sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
     } else {
       sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getStoredAdminToken(): string | null {
+  try {
+    return sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAdminToken(token: string | null): void {
+  try {
+    if (token) {
+      sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token);
+    } else {
+      sessionStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
     }
   } catch {
     // ignore storage errors
@@ -127,6 +150,14 @@ function generateLocalId(prefix: string): string {
   return `${prefix}-${rand}`;
 }
 
+function requireLocalAdmin(): void {
+  if (getStoredAdminToken() !== LOCAL_ADMIN_TOKEN_VALUE) {
+    const err = new Error('관리자 모드 인증이 필요합니다.') as Error & { status?: number };
+    err.status = 403;
+    throw err;
+  }
+}
+
 class ApiUnavailableError extends Error {}
 
 async function requestApi<T>(url: string, options: RequestInit = {}): Promise<T> {
@@ -135,12 +166,16 @@ async function requestApi<T>(url: string, options: RequestInit = {}): Promise<T>
   }
 
   const token = getStoredToken();
+  const adminToken = getStoredAdminToken();
   const headers = new Headers(options.headers);
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
   }
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
+  }
+  if (adminToken) {
+    headers.set('X-Admin-Token', adminToken);
   }
 
   let response: Response;
@@ -153,7 +188,6 @@ async function requestApi<T>(url: string, options: RequestInit = {}): Promise<T>
 
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
-    // Static hosting (e.g. HTML fallback or gateway error) without Express API
     forceLocalMode = true;
     throw new ApiUnavailableError('Non-JSON response from endpoint');
   }
@@ -255,8 +289,58 @@ export async function logoutSession(): Promise<void> {
   } catch {
     // ignore logout errors
   } finally {
+    setStoredAdminToken(null);
     setStoredToken(null);
     forceLocalMode = false;
+  }
+}
+
+export async function fetchAdminStatus(): Promise<boolean> {
+  const adminToken = getStoredAdminToken();
+  if (!adminToken) return false;
+  try {
+    const res = await requestApi<{ isAdmin: boolean }>('/api/admin/status');
+    return res.isAdmin;
+  } catch (err) {
+    if (err instanceof ApiUnavailableError) {
+      return adminToken === LOCAL_ADMIN_TOKEN_VALUE;
+    }
+    return false;
+  }
+}
+
+export async function verifyAdminPassword(password: string): Promise<string> {
+  try {
+    const res = await requestApi<{ adminToken: string }>('/api/admin/verify', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
+    setStoredAdminToken(res.adminToken);
+    return res.adminToken;
+  } catch (err) {
+    if (!(err instanceof ApiUnavailableError)) {
+      throw err;
+    }
+    const trimmed = password.trim();
+    if (!trimmed || sha256Hex(trimmed) !== ADMIN_PASSWORD_SHA256) {
+      const authErr = new Error('관리자 비밀번호가 일치하지 않습니다.') as Error & { status?: number };
+      authErr.status = 403;
+      throw authErr;
+    }
+    setStoredAdminToken(LOCAL_ADMIN_TOKEN_VALUE);
+    return LOCAL_ADMIN_TOKEN_VALUE;
+  }
+}
+
+export async function logoutAdmin(): Promise<void> {
+  try {
+    if (getStoredToken() !== LOCAL_TOKEN_VALUE) {
+      await requestApi('/api/admin/logout', { method: 'POST' });
+    }
+  } catch {
+    // ignore errors
+  } finally {
+    setStoredAdminToken(null);
   }
 }
 
@@ -265,6 +349,7 @@ export async function fetchCurrentPin(): Promise<PinRevealResponse & { pinHintVi
     return await requestApi('/api/auth/pin');
   } catch (err) {
     if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
     const db = loadLocalDb();
     return {
       pin: db.pin,
@@ -286,6 +371,7 @@ export async function updatePinSettings(payload: {
     });
   } catch (err) {
     if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
     const db = loadLocalDb();
     const nextHint =
       typeof payload.pinHintVisible === 'boolean' ? payload.pinHintVisible : db.pinHintVisible;
@@ -323,6 +409,7 @@ export async function resetPinToDefault(): Promise<PinRevealResponse & { pinHint
     return await requestApi('/api/auth/reset-pin', { method: 'POST' });
   } catch (err) {
     if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
     const db = loadLocalDb();
     db.pin = DEFAULT_PIN;
     db.pinHintVisible = true;
@@ -366,6 +453,7 @@ export async function createMember(payload: {
     });
   } catch (err) {
     if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
     const db = loadLocalDb();
     const name = payload.name.trim();
     if (!name) throw new Error('담당자 이름을 입력해주세요.');
@@ -397,6 +485,7 @@ export async function updateMember(
     });
   } catch (err) {
     if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
     const db = loadLocalDb();
     const member = db.members.find((m) => m.id === id);
     if (!member) throw new Error('담당자를 찾을 수 없습니다.');
@@ -422,6 +511,7 @@ export async function deleteMember(id: string): Promise<void> {
     });
   } catch (err) {
     if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
     const db = loadLocalDb();
     db.members = db.members.filter((m) => m.id !== id);
     db.tasks = db.tasks.filter((t) => t.memberId !== id);
@@ -448,6 +538,7 @@ export async function createTask(payload: {
     });
   } catch (err) {
     if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
     const db = loadLocalDb();
     const annualHours =
       typeof payload.annualHours === 'number' && payload.annualHours > 0
@@ -483,6 +574,7 @@ export async function updateTask(
     });
   } catch (err) {
     if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
     const db = loadLocalDb();
     const task = db.tasks.find((t) => t.id === id);
     if (!task) throw new Error('업무 항목을 찾을 수 없습니다.');
@@ -511,6 +603,7 @@ export async function deleteTask(id: string): Promise<void> {
     });
   } catch (err) {
     if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
     const db = loadLocalDb();
     db.tasks = db.tasks.filter((t) => t.id !== id);
     saveLocalDb(db);
@@ -524,6 +617,7 @@ export async function resetDashboardData(): Promise<DashboardPayload> {
     });
   } catch (err) {
     if (!(err instanceof ApiUnavailableError)) throw err;
+    requireLocalAdmin();
     const current = loadLocalDb();
     const resetState: LocalDbState = {
       ...createDefaultLocalDb(),

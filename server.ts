@@ -19,6 +19,7 @@ import {
   STANDARD_VERSION,
   calculateAnnualHours,
 } from './src/types/dashboard.ts';
+import { ADMIN_PASSWORD_SHA256 } from './src/utils/hash.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -113,12 +114,25 @@ function saveState(state: StoredState): void {
 
 let db: StoredState = loadState();
 const activeTokens = new Set<string>();
+const adminTokens = new Set<string>();
+const SERVER_ADMIN_HASH = process.env.ADMIN_PASSWORD_HASH || ADMIN_PASSWORD_SHA256;
 
 function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   if (!token || !activeTokens.has(token)) {
     res.status(401).json({ error: '비밀번호 인증이 필요합니다.' });
+    return;
+  }
+  next();
+}
+
+function requireAdmin(req: Request, res: Response, next: NextFunction): void {
+  const adminToken = typeof req.headers['x-admin-token'] === 'string'
+    ? req.headers['x-admin-token'].trim()
+    : '';
+  if (!adminToken || !adminTokens.has(adminToken)) {
+    res.status(403).json({ error: '관리자 모드 인증이 필요합니다.' });
     return;
   }
   next();
@@ -168,13 +182,52 @@ async function startServer(): Promise<void> {
   app.post('/api/auth/logout', (req: Request, res: Response) => {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const adminToken = typeof req.headers['x-admin-token'] === 'string'
+      ? req.headers['x-admin-token'].trim()
+      : '';
     if (token) {
       activeTokens.delete(token);
+    }
+    if (adminToken) {
+      adminTokens.delete(adminToken);
     }
     res.json({ ok: true });
   });
 
-  app.get('/api/auth/pin', requireAuth, (_req: Request, res: Response) => {
+  app.get('/api/admin/status', requireAuth, (req: Request, res: Response) => {
+    const adminToken = typeof req.headers['x-admin-token'] === 'string'
+      ? req.headers['x-admin-token'].trim()
+      : '';
+    res.json({ isAdmin: Boolean(adminToken && adminTokens.has(adminToken)) });
+  });
+
+  app.post('/api/admin/verify', requireAuth, (req: Request, res: Response) => {
+    const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    if (!password) {
+      res.status(400).json({ error: '관리자 비밀번호를 입력해주세요.' });
+      return;
+    }
+    const digest = crypto.createHash('sha256').update(password).digest('hex');
+    if (digest !== SERVER_ADMIN_HASH) {
+      res.status(403).json({ error: '관리자 비밀번호가 일치하지 않습니다.' });
+      return;
+    }
+    const adminToken = crypto.randomBytes(24).toString('hex');
+    adminTokens.add(adminToken);
+    res.json({ adminToken });
+  });
+
+  app.post('/api/admin/logout', requireAuth, (req: Request, res: Response) => {
+    const adminToken = typeof req.headers['x-admin-token'] === 'string'
+      ? req.headers['x-admin-token'].trim()
+      : '';
+    if (adminToken) {
+      adminTokens.delete(adminToken);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/pin', requireAuth, requireAdmin, (_req: Request, res: Response) => {
     res.json({
       pin: db.pin,
       isDefaultPin: db.pin === DEFAULT_PIN,
@@ -182,7 +235,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.put('/api/auth/pin', requireAuth, (req: Request, res: Response) => {
+  app.put('/api/auth/pin', requireAuth, requireAdmin, (req: Request, res: Response) => {
     const currentPin = typeof req.body?.currentPin === 'string' ? req.body.currentPin.trim() : '';
     const newPin = typeof req.body?.newPin === 'string' ? req.body.newPin.trim() : '';
     const pinHintVisible = typeof req.body?.pinHintVisible === 'boolean' ? req.body.pinHintVisible : db.pinHintVisible;
@@ -218,7 +271,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.post('/api/auth/reset-pin', requireAuth, (_req: Request, res: Response) => {
+  app.post('/api/auth/reset-pin', requireAuth, requireAdmin, (_req: Request, res: Response) => {
     db.pin = DEFAULT_PIN;
     db.pinHintVisible = true;
     saveState(db);
@@ -240,8 +293,8 @@ async function startServer(): Promise<void> {
     });
   });
 
-  // Member CRUD
-  app.post('/api/members', requireAuth, (req: Request, res: Response) => {
+  // Member CRUD (Admin only)
+  app.post('/api/members', requireAuth, requireAdmin, (req: Request, res: Response) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     const department = typeof req.body?.department === 'string' && req.body.department.trim()
       ? req.body.department.trim()
@@ -277,7 +330,7 @@ async function startServer(): Promise<void> {
     res.status(201).json(newMember);
   });
 
-  app.put('/api/members/:id', requireAuth, (req: Request, res: Response) => {
+  app.put('/api/members/:id', requireAuth, requireAdmin, (req: Request, res: Response) => {
     const member = db.members.find((m) => m.id === req.params.id);
     if (!member) {
       res.status(404).json({ error: '담당자를 찾을 수 없습니다.' });
@@ -311,7 +364,7 @@ async function startServer(): Promise<void> {
     res.json(member);
   });
 
-  app.delete('/api/members/:id', requireAuth, (req: Request, res: Response) => {
+  app.delete('/api/members/:id', requireAuth, requireAdmin, (req: Request, res: Response) => {
     const idx = db.members.findIndex((m) => m.id === req.params.id);
     if (idx === -1) {
       res.status(404).json({ error: '담당자를 찾을 수 없습니다.' });
@@ -323,8 +376,8 @@ async function startServer(): Promise<void> {
     res.json({ deletedMember: removed });
   });
 
-  // Task CRUD
-  app.post('/api/tasks', requireAuth, (req: Request, res: Response) => {
+  // Task CRUD (Admin only)
+  app.post('/api/tasks', requireAuth, requireAdmin, (req: Request, res: Response) => {
     const memberId = typeof req.body?.memberId === 'string' ? req.body.memberId.trim() : '';
     const majorCategory = typeof req.body?.majorCategory === 'string' ? req.body.majorCategory.trim() : '';
     const minorCategory = typeof req.body?.minorCategory === 'string' ? req.body.minorCategory.trim() : '';
@@ -375,7 +428,7 @@ async function startServer(): Promise<void> {
     res.status(201).json(newTask);
   });
 
-  app.put('/api/tasks/:id', requireAuth, (req: Request, res: Response) => {
+  app.put('/api/tasks/:id', requireAuth, requireAdmin, (req: Request, res: Response) => {
     const task = db.tasks.find((t) => t.id === req.params.id);
     if (!task) {
       res.status(404).json({ error: '업무 항목을 찾을 수 없습니다.' });
@@ -427,7 +480,7 @@ async function startServer(): Promise<void> {
     res.json(task);
   });
 
-  app.delete('/api/tasks/:id', requireAuth, (req: Request, res: Response) => {
+  app.delete('/api/tasks/:id', requireAuth, requireAdmin, (req: Request, res: Response) => {
     const idx = db.tasks.findIndex((t) => t.id === req.params.id);
     if (idx === -1) {
       res.status(404).json({ error: '업무 항목을 찾을 수 없습니다.' });
@@ -438,7 +491,7 @@ async function startServer(): Promise<void> {
     res.json({ deletedTask: removed });
   });
 
-  app.post('/api/reset', requireAuth, (_req: Request, res: Response) => {
+  app.post('/api/reset', requireAuth, requireAdmin, (_req: Request, res: Response) => {
     const currentPin = db.pin;
     const currentHintVisible = db.pinHintVisible;
     db = {
