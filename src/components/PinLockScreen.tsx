@@ -75,6 +75,11 @@ export function PinLockScreen({
     applyPinAndMaybeSubmit(targetPin);
   };
 
+  const effectiveHintPin =
+    authStatus === null ? '0000' : authStatus.hintPin;
+  const effectiveIsDefault =
+    authStatus === null ? true : authStatus.isDefaultPin;
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
@@ -99,17 +104,17 @@ export function PinLockScreen({
               <KeyRound className="w-4 h-4 text-blue-700 mt-0.5 shrink-0" />
               <div className="text-sm">
                 <p className="font-semibold text-slate-900">
-                  {authStatus?.isDefaultPin !== false
+                  {effectiveIsDefault
                     ? '초기 비밀번호 안내'
-                    : authStatus?.hintPin
+                    : effectiveHintPin
                       ? '설정된 비밀번호 안내'
                       : '비밀번호 안내'}
                 </p>
-                {authStatus?.hintPin ? (
+                {effectiveHintPin ? (
                   <p className="mt-0.5 text-slate-700">
-                    초기 비밀번호는{' '}
+                    {effectiveIsDefault ? '초기 비밀번호는 ' : '현재 비밀번호는 '}
                     <span className="font-mono font-bold text-blue-800 tracking-wider tabular-nums">
-                      {authStatus.hintPin}
+                      {effectiveHintPin}
                     </span>{' '}
                     이며, <strong>0</strong>(또는 o)을 4번 입력하면 바로 입장됩니다.
                   </p>
@@ -122,13 +127,13 @@ export function PinLockScreen({
                 )}
               </div>
             </div>
-            {authStatus?.hintPin && (
+            {effectiveHintPin && (
               <button
                 type="button"
                 onClick={handleFillDefault}
                 className="px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                {authStatus.hintPin} 바로입장
+                {effectiveHintPin} 바로입장
               </button>
             )}
           </div>
