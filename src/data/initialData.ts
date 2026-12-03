@@ -1,8 +1,16 @@
 import type { TeamMember, TaskItem } from '../types/dashboard.ts';
+import { STANDARD_ANNUAL_HOURS } from '../types/dashboard.ts';
 
 export const ORGANIZATION_NAME = '비행교육원 · 본원 교육품질관리팀';
 export const DOCUMENT_TITLE = '비행교육원 직무분석서';
 export const DEFAULT_PIN = '0000';
+
+export const REMOVED_HOLIDAY_TASK_IDS = [
+  'task-han-21',
+  'task-jangms-18',
+  'task-janghs-20',
+  'task-lee-24',
+];
 
 export const MAJOR_CATEGORIES: string[] = [
   '교육 및 사업 운영',
@@ -36,31 +44,31 @@ export const INITIAL_MEMBERS: TeamMember[] = [
     name: '한삼승',
     department: '본원_교육품질관리팀',
     role: '교육품질 및 교관관리 담당',
-    targetHours: 2080,
-    note: 'PDF 1페이지 기준 (2,360h / 1.1 MM)',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    note: 'PDF 1페이지 기준 (휴가·공휴일 제외 순수 직무 2,144h)',
   },
   {
     id: 'member-jang-ms',
     name: '장민식',
     department: '본원_교육품질관리팀',
     role: '교육운영 및 파라과이 PMC사업 담당',
-    targetHours: 2080,
-    note: 'PDF 2페이지 기준 (2,240h / 1.1 MM)',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    note: 'PDF 2페이지 기준 (휴가·공휴일 제외 순수 직무 1,984h)',
   },
   {
     id: 'member-jang-hs',
     name: '장형삼',
     department: '본원_교육품질관리팀',
     role: '학술강의·항공영어 및 체험운영 담당',
-    targetHours: 2080,
-    note: 'PDF 3페이지 기준 (2,209h / 1.1 MM)',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    note: 'PDF 3페이지 기준 (휴가·공휴일 제외 순수 직무 1,953h)',
   },
   {
     id: 'member-kwon',
     name: '권희덕',
     department: '본원_교육품질관리팀',
     role: '담당 업무 배정 대기',
-    targetHours: 2080,
+    targetHours: STANDARD_ANNUAL_HOURS,
     note: 'PDF 4페이지 표기 인원 (세부업무 추가 가능)',
   },
   {
@@ -68,13 +76,13 @@ export const INITIAL_MEMBERS: TeamMember[] = [
     name: '이휘성',
     department: '본원_교육품질관리팀',
     role: '과정운영·평가관리 및 일반행정 담당',
-    targetHours: 2080,
-    note: 'PDF 5페이지 기준 (2,211h / 1.1 MM)',
+    targetHours: STANDARD_ANNUAL_HOURS,
+    note: 'PDF 5페이지 기준 (휴가·공휴일 제외 순수 직무 1,955h)',
   },
 ];
 
 export const INITIAL_TASKS: TaskItem[] = [
-  // 1. 한삼승 (21건, 총 2,360.0시간)
+  // 1. 한삼승 (20건, 순수 직무 총 2,144.0시간 / 휴가·공휴일 216.0시간 제외)
   {
     id: 'task-han-01',
     memberId: 'member-han',
@@ -315,20 +323,8 @@ export const INITIAL_TASKS: TaskItem[] = [
     hoursPerUnit: 8.0,
     annualHours: 64.0,
   },
-  {
-    id: 'task-han-21',
-    memberId: 'member-han',
-    majorCategory: '기타',
-    minorCategory: '기타',
-    detailTask: '휴가 및 공휴일',
-    basis: '공휴일(16일), 연차(11일)',
-    cycle: '년',
-    frequency: 27,
-    hoursPerUnit: 8.0,
-    annualHours: 216.0,
-  },
 
-  // 2. 장민식 (18건, 총 2,240.0시간)
+  // 2. 장민식 (17건, 순수 직무 총 1,984.0시간 / 휴가·공휴일 256.0시간 제외)
   {
     id: 'task-jangms-01',
     memberId: 'member-jang-ms',
@@ -533,20 +529,8 @@ export const INITIAL_TASKS: TaskItem[] = [
     hoursPerUnit: 8.0,
     annualHours: 16.0,
   },
-  {
-    id: 'task-jangms-18',
-    memberId: 'member-jang-ms',
-    majorCategory: '기타',
-    minorCategory: '기타',
-    detailTask: '휴가 및 공휴일',
-    basis: '공휴일(16일), 연차(16일)',
-    cycle: '년',
-    frequency: 32,
-    hoursPerUnit: 8.0,
-    annualHours: 256.0,
-  },
 
-  // 3. 장형삼 (20건, 총 2,209.0시간)
+  // 3. 장형삼 (19건, 순수 직무 총 1,953.0시간 / 휴가·공휴일 256.0시간 제외)
   {
     id: 'task-janghs-01',
     memberId: 'member-jang-hs',
@@ -775,20 +759,8 @@ export const INITIAL_TASKS: TaskItem[] = [
     hoursPerUnit: 8.0,
     annualHours: 16.0,
   },
-  {
-    id: 'task-janghs-20',
-    memberId: 'member-jang-hs',
-    majorCategory: '기타',
-    minorCategory: '기타',
-    detailTask: '휴가 및 공휴일',
-    basis: '공휴일(16일), 연차(16일)',
-    cycle: '년',
-    frequency: 32,
-    hoursPerUnit: 8.0,
-    annualHours: 256.0,
-  },
 
-  // 4. 이휘성 (24건, 총 2,211.0시간)
+  // 4. 이휘성 (23건, 순수 직무 총 1,955.0시간 / 휴가·공휴일 256.0시간 제외)
   {
     id: 'task-lee-01',
     memberId: 'member-lee',
@@ -1064,17 +1036,5 @@ export const INITIAL_TASKS: TaskItem[] = [
     frequency: 3,
     hoursPerUnit: 2.0,
     annualHours: 312.0,
-  },
-  {
-    id: 'task-lee-24',
-    memberId: 'member-lee',
-    majorCategory: '기타',
-    minorCategory: '기타',
-    detailTask: '휴가 및 공휴일',
-    basis: '공휴일(16일), 연차(16일)',
-    cycle: '년',
-    frequency: 32,
-    hoursPerUnit: 8.0,
-    annualHours: 256.0,
   },
 ];

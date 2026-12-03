@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock, RotateCcw, X } from 'lucide-react';
 import { MAJOR_CATEGORIES, MINOR_CATEGORIES } from '../data/initialData.ts';
 import type { CycleType, TaskItem, TeamMember } from '../types/dashboard.ts';
-import { calculateAnnualHours } from '../types/dashboard.ts';
+import { STANDARD_ANNUAL_HOURS, calculateAnnualHours } from '../types/dashboard.ts';
 
 interface TaskFormModalProps {
   isOpen: boolean;
@@ -375,7 +375,7 @@ export function MemberFormModal({
   const [name, setName] = useState('');
   const [department, setDepartment] = useState('본원_교육품질관리팀');
   const [role, setRole] = useState('');
-  const [targetHours, setTargetHours] = useState('2080');
+  const [targetHours, setTargetHours] = useState(String(STANDARD_ANNUAL_HOURS));
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -393,7 +393,7 @@ export function MemberFormModal({
       setName('');
       setDepartment('본원_교육품질관리팀');
       setRole('');
-      setTargetHours('2080');
+      setTargetHours(String(STANDARD_ANNUAL_HOURS));
       setNote('');
     }
   }, [isOpen, editingMember]);
@@ -413,7 +413,7 @@ export function MemberFormModal({
         name: name.trim(),
         department: department.trim() || '본원_교육품질관리팀',
         role: role.trim() || '담당 업무',
-        targetHours: Number(targetHours) > 0 ? Number(targetHours) : 2080,
+        targetHours: Number(targetHours) > 0 ? Number(targetHours) : STANDARD_ANNUAL_HOURS,
         note: note.trim(),
       });
       onClose();
@@ -484,7 +484,7 @@ export function MemberFormModal({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                연간 기준시간 (1.0 MM)
+                연간 기준시간 (2027년 1.0 MM = 1,832h)
               </label>
               <input
                 type="number"

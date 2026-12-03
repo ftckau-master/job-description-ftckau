@@ -1,5 +1,15 @@
 export type CycleType = '년' | '월' | '주';
 
+export const STANDARD_YEAR = 2027;
+export const STANDARD_TOTAL_DAYS = 365;
+export const STANDARD_WEEKEND_DAYS = 104; // 52주 × 2일
+export const STANDARD_HOLIDAY_DAYS = 14;
+export const STANDARD_LEAVE_DAYS = 16;
+export const STANDARD_WORKING_DAYS = 229;
+export const STANDARD_HOURS_PER_DAY = 8;
+export const STANDARD_ANNUAL_HOURS = STANDARD_WORKING_DAYS * STANDARD_HOURS_PER_DAY; // 1,832시간
+export const STANDARD_VERSION = 2027;
+
 export interface TeamMember {
   id: string;
   name: string;
@@ -46,7 +56,10 @@ export function calculateAnnualHours(
   return Math.round(frequency * multiplier * hoursPerUnit * 10) / 10;
 }
 
-export function calculateManMonth(annualHours: number, baseHours = 2080): number {
+export function calculateManMonth(
+  annualHours: number,
+  baseHours = STANDARD_ANNUAL_HOURS,
+): number {
   if (!baseHours || baseHours <= 0) return 0;
   return Math.round((annualHours / baseHours) * 10) / 10;
 }

@@ -4,6 +4,7 @@ import {
   INITIAL_MEMBERS,
   INITIAL_TASKS,
   ORGANIZATION_NAME,
+  REMOVED_HOLIDAY_TASK_IDS,
 } from '../data/initialData.ts';
 import type {
   CycleType,
@@ -12,13 +13,18 @@ import type {
   TaskItem,
   TeamMember,
 } from '../types/dashboard.ts';
-import { calculateAnnualHours } from '../types/dashboard.ts';
+import {
+  STANDARD_ANNUAL_HOURS,
+  STANDARD_VERSION,
+  calculateAnnualHours,
+} from '../types/dashboard.ts';
 
 const TOKEN_STORAGE_KEY = 'fta_dashboard_session_token';
 const LOCAL_DB_STORAGE_KEY = 'fta_dashboard_local_db_v1';
 const LOCAL_TOKEN_VALUE = 'local-fallback-session';
 
 interface LocalDbState {
+  standardVersion?: number;
   pin: string;
   pinHintVisible: boolean;
   organization: string;
@@ -51,6 +57,7 @@ export function setStoredToken(token: string | null): void {
 
 function createDefaultLocalDb(): LocalDbState {
   return {
+    standardVersion: STANDARD_VERSION,
     pin: DEFAULT_PIN,
     pinHintVisible: true,
     organization: ORGANIZATION_NAME,
@@ -69,14 +76,39 @@ function loadLocalDb(): LocalDbState {
       return initial;
     }
     const parsed = JSON.parse(raw) as Partial<LocalDbState>;
-    return {
+    const initialMemberMap = new Map(INITIAL_MEMBERS.map((m) => [m.id, m]));
+    let members = Array.isArray(parsed.members) ? parsed.members : structuredClone(INITIAL_MEMBERS);
+    let tasks = Array.isArray(parsed.tasks) ? parsed.tasks : structuredClone(INITIAL_TASKS);
+    const needs2027Migration = parsed.standardVersion !== STANDARD_VERSION;
+
+    if (needs2027Migration) {
+      const removedSet = new Set(REMOVED_HOLIDAY_TASK_IDS);
+      tasks = tasks.filter((t) => !removedSet.has(t.id));
+      members = members.map((m) => {
+        const baseline = initialMemberMap.get(m.id);
+        return {
+          ...m,
+          targetHours: m.targetHours === 2080 || !m.targetHours ? STANDARD_ANNUAL_HOURS : m.targetHours,
+          note: baseline && m.note?.includes('PDF') ? baseline.note : m.note,
+        };
+      });
+    }
+
+    const migrated: LocalDbState = {
+      standardVersion: STANDARD_VERSION,
       pin: typeof parsed.pin === 'string' && parsed.pin.length > 0 ? parsed.pin : DEFAULT_PIN,
       pinHintVisible: typeof parsed.pinHintVisible === 'boolean' ? parsed.pinHintVisible : true,
       organization: typeof parsed.organization === 'string' ? parsed.organization : ORGANIZATION_NAME,
       documentTitle: typeof parsed.documentTitle === 'string' ? parsed.documentTitle : DOCUMENT_TITLE,
-      members: Array.isArray(parsed.members) ? parsed.members : structuredClone(INITIAL_MEMBERS),
-      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : structuredClone(INITIAL_TASKS),
+      members,
+      tasks,
     };
+
+    if (needs2027Migration) {
+      localStorage.setItem(LOCAL_DB_STORAGE_KEY, JSON.stringify(migrated));
+    }
+
+    return migrated;
   } catch {
     return createDefaultLocalDb();
   }
@@ -345,7 +377,7 @@ export async function createMember(payload: {
       name,
       department: payload.department.trim() || '본원_교육품질관리팀',
       role: payload.role.trim() || '담당 업무',
-      targetHours: payload.targetHours > 0 ? payload.targetHours : 2080,
+      targetHours: payload.targetHours > 0 ? payload.targetHours : STANDARD_ANNUAL_HOURS,
       note: payload.note?.trim() ?? '',
     };
     db.members.push(created);

@@ -1,7 +1,17 @@
 import React from 'react';
-import { ArrowRight, Plus, UserPlus } from 'lucide-react';
+import { ArrowRight, CalendarDays, Plus, UserPlus } from 'lucide-react';
 import type { TaskItem, TeamMember } from '../types/dashboard.ts';
-import { calculateManMonth } from '../types/dashboard.ts';
+import {
+  STANDARD_ANNUAL_HOURS,
+  STANDARD_HOLIDAY_DAYS,
+  STANDARD_HOURS_PER_DAY,
+  STANDARD_LEAVE_DAYS,
+  STANDARD_TOTAL_DAYS,
+  STANDARD_WEEKEND_DAYS,
+  STANDARD_WORKING_DAYS,
+  STANDARD_YEAR,
+  calculateManMonth,
+} from '../types/dashboard.ts';
 
 interface OverviewPanelProps {
   members: TeamMember[];
@@ -23,7 +33,7 @@ function getWorkloadStatus(hours: number, targetHours: number): {
       barClass: 'bg-slate-300',
     };
   }
-  const ratio = hours / (targetHours || 2080);
+  const ratio = hours / (targetHours || STANDARD_ANNUAL_HOURS);
   if (ratio > 1.15) {
     return {
       label: '과부하',
@@ -57,13 +67,17 @@ export function OverviewPanel({
     const totalHours = Math.round(
       memberTasks.reduce((sum, t) => sum + t.annualHours, 0) * 10,
     ) / 10;
-    const manMonth = calculateManMonth(totalHours, member.targetHours);
-    const status = getWorkloadStatus(totalHours, member.targetHours);
+    const baseHours = member.targetHours || STANDARD_ANNUAL_HOURS;
+    const manMonth = calculateManMonth(totalHours, baseHours);
+    const utilizationPct = baseHours > 0 ? Math.round((totalHours / baseHours) * 100) : 0;
+    const status = getWorkloadStatus(totalHours, baseHours);
     return {
       member,
       taskCount: memberTasks.length,
       totalHours,
+      baseHours,
       manMonth,
+      utilizationPct,
       status,
     };
   });
@@ -71,14 +85,17 @@ export function OverviewPanel({
   const totalAnnualHours = Math.round(
     tasks.reduce((sum, t) => sum + t.annualHours, 0) * 10,
   ) / 10;
-  const totalManMonth = calculateManMonth(totalAnnualHours, 2080);
+  const totalManMonth = calculateManMonth(totalAnnualHours, STANDARD_ANNUAL_HOURS);
   const activeMembers = memberSummaries.filter((m) => m.totalHours > 0);
   const avgActiveHours = activeMembers.length > 0
     ? Math.round((totalAnnualHours / activeMembers.length) * 10) / 10
     : 0;
+  const avgUtilizationPct = avgActiveHours > 0
+    ? Math.round((avgActiveHours / STANDARD_ANNUAL_HOURS) * 100)
+    : 0;
 
   const maxMemberHours = Math.max(
-    2600,
+    2400,
     ...memberSummaries.map((m) => m.totalHours),
   );
 
@@ -111,15 +128,67 @@ export function OverviewPanel({
 
   return (
     <div className="space-y-6">
+      {/* 2027 Standard Working Days & Hours Specification Banner */}
+      <section
+        aria-label="2027년 기준 근무시간 산정 안내"
+        className="bg-white border border-slate-200 rounded-xl p-5"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0 mt-0.5">
+              <CalendarDays className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-slate-900">
+                  {STANDARD_YEAR}년도 기준 근무가능일 및 표준 연간시간 안내
+                </h2>
+                <span className="text-xs text-slate-400" aria-hidden="true">·</span>
+                <span className="text-xs font-semibold text-blue-700 font-mono tabular-nums">
+                  {STANDARD_WORKING_DAYS}일 · {STANDARD_ANNUAL_HOURS.toLocaleString('ko-KR')}시간 (1.0 MM)
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                {STANDARD_YEAR}년도 {STANDARD_TOTAL_DAYS}일 중 주말 52주({STANDARD_WEEKEND_DAYS}일), 추가 공휴일({STANDARD_HOLIDAY_DAYS}일), 개인별 연차({STANDARD_LEAVE_DAYS}일)를 제외한{' '}
+                <strong className="text-slate-900">근무 가능 일자는 {STANDARD_WORKING_DAYS}일</strong>이며, 1일 {STANDARD_HOURS_PER_DAY}시간으로 계산한{' '}
+                <strong className="text-slate-900 font-mono tabular-nums">
+                  {STANDARD_ANNUAL_HOURS.toLocaleString('ko-KR')}시간
+                </strong>
+                을 표준 기준시간으로 적용합니다. (각 근무자의 기존 휴가 및 공휴일 항목은 제외되어 순수 직무시간만 산출됨)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4 pl-12 lg:pl-0 shrink-0 border-t pt-3 lg:border-t-0 lg:pt-0 lg:border-l lg:border-slate-100 lg:pl-6 font-mono tabular-nums">
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">근무 가능 일자</div>
+              <div className="text-base font-bold text-slate-900">{STANDARD_WORKING_DAYS}일</div>
+            </div>
+            <div className="text-slate-300" aria-hidden="true">×</div>
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">1일 기준</div>
+              <div className="text-base font-bold text-slate-900">{STANDARD_HOURS_PER_DAY}시간</div>
+            </div>
+            <div className="text-slate-300" aria-hidden="true">=</div>
+            <div>
+              <div className="text-[11px] font-sans text-slate-500">연간 기준시간</div>
+              <div className="text-base font-bold text-blue-700">
+                {STANDARD_ANNUAL_HOURS.toLocaleString('ko-KR')}h
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* 4-column KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <p className="text-xs font-medium text-slate-500">팀 연간 총 소요시간</p>
+          <p className="text-xs font-medium text-slate-500">팀 연간 총 소요시간 (순수 직무)</p>
           <p className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
             {totalAnnualHours.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
             <span className="ml-1 text-sm font-sans font-medium text-slate-500">시간</span>
           </p>
-          <p className="mt-1.5 text-xs text-slate-500">전체 등록 세부업무 합산</p>
+          <p className="mt-1.5 text-xs text-slate-500">휴가·공휴일 제외 전체 직무 합산</p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
@@ -128,7 +197,9 @@ export function OverviewPanel({
             {totalManMonth.toFixed(1)}
             <span className="ml-1 text-sm font-sans font-medium text-slate-500">MM</span>
           </p>
-          <p className="mt-1.5 text-xs text-slate-500">기준 근로 2,080시간 = 1.0 MM</p>
+          <p className="mt-1.5 text-xs text-slate-500">
+            2027년 {STANDARD_WORKING_DAYS}일 · {STANDARD_ANNUAL_HOURS.toLocaleString('ko-KR')}시간 = 1.0 MM
+          </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
@@ -151,7 +222,8 @@ export function OverviewPanel({
             <span className="ml-1 text-sm font-sans font-medium text-slate-500">시간</span>
           </p>
           <p className="mt-1.5 text-xs text-slate-500">
-            기준 대비 {avgActiveHours > 0 ? `${Math.round((avgActiveHours / 2080) * 100)}%` : '0%'} 수준
+            기준 {STANDARD_ANNUAL_HOURS.toLocaleString('ko-KR')}h 대비{' '}
+            <strong className="font-mono text-slate-700 tabular-nums">{avgUtilizationPct}%</strong> 수준
           </p>
         </div>
       </div>
@@ -168,7 +240,7 @@ export function OverviewPanel({
               </p>
             </div>
             <span className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap shrink-0">
-              기준선 2,080h (1.0 MM)
+              기준선 {STANDARD_ANNUAL_HOURS.toLocaleString('ko-KR')}h (229일 · 1.0 MM)
             </span>
           </div>
 
@@ -186,9 +258,9 @@ export function OverviewPanel({
             </div>
           ) : (
             <div className="mt-5 space-y-4 flex-1">
-              {memberSummaries.map(({ member, taskCount, totalHours, manMonth, status }) => {
+              {memberSummaries.map(({ member, taskCount, totalHours, baseHours, manMonth, utilizationPct, status }) => {
                 const widthPct = Math.min(100, (totalHours / maxMemberHours) * 100);
-                const targetPct = Math.min(100, ((member.targetHours || 2080) / maxMemberHours) * 100);
+                const targetPct = Math.min(100, (baseHours / maxMemberHours) * 100);
                 return (
                   <button
                     key={member.id}
@@ -207,7 +279,7 @@ export function OverviewPanel({
                       <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums text-xs">
                         <span className="text-slate-500">{taskCount}건</span>
                         <span className={`font-sans font-semibold ${status.textClass}`}>
-                          {status.label}
+                          {status.label} ({utilizationPct}%)
                         </span>
                         <span className="font-bold text-slate-900 w-20 text-right">
                           {totalHours.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}h
@@ -223,9 +295,9 @@ export function OverviewPanel({
                         style={{ width: `${widthPct}%` }}
                       />
                       <div
-                        className="absolute top-0 bottom-0 w-px bg-slate-400/80"
+                        className="absolute top-0 bottom-0 w-px bg-slate-500/90"
                         style={{ left: `${targetPct}%` }}
-                        title={`기준 시간 ${member.targetHours}h`}
+                        title={`2027년 기준시간 ${baseHours.toLocaleString('ko-KR')}h`}
                       />
                     </div>
                   </button>
@@ -240,7 +312,7 @@ export function OverviewPanel({
           <div className="pb-4 border-b border-slate-100">
             <h2 className="text-base font-bold text-slate-900">대분류별 업무 비중</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              직무분석서 기준 대분류별 연간 시간 및 비중
+              휴가·공휴일 제외 순수 직무 대분류별 연간 시간 및 비중
             </p>
           </div>
 
@@ -296,7 +368,7 @@ export function OverviewPanel({
           <div>
             <h2 className="text-base font-bold text-slate-900">담당자별 빠른 관리</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              각 담당자의 업무 내역을 바로 확인하거나 새로운 세부업무를 추가할 수 있습니다
+              각 담당자의 업무 내역을 바로 확인하거나 새로운 세부업무를 추가할 수 있습니다 (기준 {STANDARD_ANNUAL_HOURS.toLocaleString('ko-KR')}h)
             </p>
           </div>
           <button
@@ -310,7 +382,7 @@ export function OverviewPanel({
         </div>
 
         <div className="mt-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {memberSummaries.map(({ member, taskCount, totalHours, manMonth, status }) => (
+          {memberSummaries.map(({ member, taskCount, totalHours, manMonth, utilizationPct, status }) => (
             <div
               key={member.id}
               className="border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors"
@@ -321,8 +393,8 @@ export function OverviewPanel({
                     <h3 className="text-base font-bold text-slate-900">{member.name}</h3>
                     <p className="text-xs text-slate-500 mt-0.5">{member.role}</p>
                   </div>
-                  <span className={`text-xs font-semibold ${status.textClass} whitespace-nowrap`}>
-                    {status.label}
+                  <span className={`text-xs font-semibold ${status.textClass} whitespace-nowrap font-mono tabular-nums`}>
+                    {status.label} · {utilizationPct}%
                   </span>
                 </div>
                 <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">

@@ -80,6 +80,7 @@ export function MemberManager({
                   <th className="py-3 px-4">담당 역할 및 비고</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">세부업무</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">연간 소요시간</th>
+                  <th className="py-3 px-4 text-right whitespace-nowrap">기준 / 대비</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">Man-Month</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">관리</th>
                 </tr>
@@ -91,6 +92,9 @@ export function MemberManager({
                     memberTasks.reduce((sum, t) => sum + t.annualHours, 0) * 10,
                   ) / 10;
                   const mm = calculateManMonth(totalHours, member.targetHours);
+                  const ratioPct = member.targetHours > 0
+                    ? Math.round((totalHours / member.targetHours) * 100)
+                    : 0;
                   const isConfirming = confirmDeleteId === member.id;
                   const isDeleting = deletingId === member.id;
 
@@ -117,7 +121,10 @@ export function MemberManager({
                           maximumFractionDigits: 1,
                         })}h
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
+                        {member.targetHours.toLocaleString('ko-KR')}h ({ratioPct}%)
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700 font-semibold whitespace-nowrap">
                         {mm.toFixed(1)} MM
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">

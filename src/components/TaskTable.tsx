@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { CycleType, TaskItem, TeamMember } from '../types/dashboard.ts';
-import { calculateManMonth } from '../types/dashboard.ts';
+import { STANDARD_ANNUAL_HOURS, calculateManMonth } from '../types/dashboard.ts';
 
 interface TaskTableProps {
   members: TeamMember[];
@@ -67,9 +67,11 @@ export function TaskTable({
     () => Math.round(filteredTasks.reduce((sum, t) => sum + t.annualHours, 0) * 10) / 10,
     [filteredTasks],
   );
-  const filteredManMonth = calculateManMonth(filteredTotalHours, 2080);
-
   const selectedMember = selectedMemberId !== 'all' ? memberById.get(selectedMemberId) : null;
+  const filteredManMonth = calculateManMonth(
+    filteredTotalHours,
+    selectedMember?.targetHours || STANDARD_ANNUAL_HOURS,
+  );
 
   const handleConfirmDelete = async (taskId: string) => {
     setDeletingId(taskId);

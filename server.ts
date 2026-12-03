@@ -11,9 +11,14 @@ import {
   INITIAL_MEMBERS,
   INITIAL_TASKS,
   ORGANIZATION_NAME,
+  REMOVED_HOLIDAY_TASK_IDS,
 } from './src/data/initialData.ts';
 import type { CycleType, TaskItem, TeamMember } from './src/types/dashboard.ts';
-import { calculateAnnualHours } from './src/types/dashboard.ts';
+import {
+  STANDARD_ANNUAL_HOURS,
+  STANDARD_VERSION,
+  calculateAnnualHours,
+} from './src/types/dashboard.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,6 +28,7 @@ const DATA_FILE = path.join(DATA_DIR, 'dashboard.json');
 const PORT = Number(process.env.PORT) || 3000;
 
 interface StoredState {
+  standardVersion?: number;
   pin: string;
   pinHintVisible: boolean;
   organization: string;
@@ -33,6 +39,7 @@ interface StoredState {
 
 function createInitialState(): StoredState {
   return {
+    standardVersion: STANDARD_VERSION,
     pin: DEFAULT_PIN,
     pinHintVisible: true,
     organization: ORGANIZATION_NAME,
@@ -54,14 +61,43 @@ function loadState(): StoredState {
     }
     const raw = fs.readFileSync(DATA_FILE, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<StoredState>;
-    return {
+    const initialMemberMap = new Map(INITIAL_MEMBERS.map((m) => [m.id, m]));
+    let members: TeamMember[] = Array.isArray(parsed.members)
+      ? parsed.members
+      : structuredClone(INITIAL_MEMBERS);
+    let tasks: TaskItem[] = Array.isArray(parsed.tasks)
+      ? parsed.tasks
+      : structuredClone(INITIAL_TASKS);
+    const needs2027Migration = parsed.standardVersion !== STANDARD_VERSION;
+
+    if (needs2027Migration) {
+      const removedSet = new Set(REMOVED_HOLIDAY_TASK_IDS);
+      tasks = tasks.filter((t) => !removedSet.has(t.id));
+      members = members.map((m) => {
+        const baseline = initialMemberMap.get(m.id);
+        return {
+          ...m,
+          targetHours: m.targetHours === 2080 || !m.targetHours ? STANDARD_ANNUAL_HOURS : m.targetHours,
+          note: baseline && m.note?.includes('PDF') ? baseline.note : m.note,
+        };
+      });
+    }
+
+    const migrated: StoredState = {
+      standardVersion: STANDARD_VERSION,
       pin: typeof parsed.pin === 'string' && parsed.pin.length > 0 ? parsed.pin : DEFAULT_PIN,
       pinHintVisible: typeof parsed.pinHintVisible === 'boolean' ? parsed.pinHintVisible : true,
       organization: typeof parsed.organization === 'string' ? parsed.organization : ORGANIZATION_NAME,
       documentTitle: typeof parsed.documentTitle === 'string' ? parsed.documentTitle : DOCUMENT_TITLE,
-      members: Array.isArray(parsed.members) ? parsed.members : structuredClone(INITIAL_MEMBERS),
-      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : structuredClone(INITIAL_TASKS),
+      members,
+      tasks,
     };
+
+    if (needs2027Migration) {
+      fs.writeFileSync(DATA_FILE, JSON.stringify(migrated, null, 2), 'utf-8');
+    }
+
+    return migrated;
   } catch {
     const fallback = createInitialState();
     return fallback;
@@ -213,7 +249,10 @@ async function startServer(): Promise<void> {
     const role = typeof req.body?.role === 'string' && req.body.role.trim()
       ? req.body.role.trim()
       : '담당 업무';
-    const targetHours = Number(req.body?.targetHours) > 0 ? Number(req.body.targetHours) : 2080;
+    const targetHours =
+      Number(req.body?.targetHours) > 0
+        ? Number(req.body.targetHours)
+        : STANDARD_ANNUAL_HOURS;
     const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
 
     if (!name) {
